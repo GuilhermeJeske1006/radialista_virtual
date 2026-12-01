@@ -61,9 +61,9 @@ O tema claro usa a logo azul oficial (`Logo_Locufy_Logotipo_Horizontal_02.png`),
 
 ## Preço e contato comercial
 
-Seção `#planos` com o **Locufy Flex**: R$ 69,90/mês + uso de IA, limite financeiro mensal e extrato. Ao lado, a calculadora (`#simulador`) estima a conta por combinação de modelos, horas de programa por dia, dias por semana e mensagens de ouvintes por mês, com o exemplo em áudio de cada combinação (mesmo pedido para todas, `assets/combinacao-*.mp3`, 96 kbps mono, `preload="none"`). Sem JavaScript fica a tabela estática de preço por hora.
+Seção `#planos` com o **Locufy Flex**: R$ 69,90/mês + uso de IA, limite financeiro mensal e extrato. Ao lado, a calculadora (`#simulador`) estima a conta por tipo de programa (quanto mais fala, maior o uso), horas de programa por dia, dias por semana e mensagens de ouvintes por mês, com um áudio de exemplo do locutor (`assets/combinacao-equilibrada_v4.mp3`, 96 kbps mono, `preload="none"`). Há um só plano de locução (Claude Sonnet 5.5 + ElevenLabs v4), sem escolha de modelo. Sem JavaScript fica a tabela estática de preço por hora.
 
-Os valores estão em `config.js` (`LOCUFY_PRECOS`) e **duplicados na tabela do `index.html`** para quem não tem JavaScript e para SEO. Hoje são estimativas com as tarifas de referência de `docs/simulacao-plano-consumo.md` (24/09/2026), pela mesma conta de `backend/app/billing/combinacoes.py`. Ao publicar as tarifas contratadas, copie `preco_hora_brl` de `GET /billing/combinacoes` para os dois lugares e revise a faixa citada no hero e no FAQ.
+Os valores são **gerados**, não editados à mão: `cd backend && PYTHONPATH=. .venv/bin/python scripts/gerar_precos_landing.py` reescreve `config.js` e os trechos marcados com `<!--preco:...-->` do `index.html` (tabela, hero e FAQ), pela mesma conta de `backend/app/billing/combinacoes.py` (perfis de programa medidos em simulação com LLM real, ver `docs/analises/2026-12-01-custo-por-tipo-de-programa.md`). Rode com `--conferir` para checar se estão em dia. Ao mudar tarifa, modelo ou perfil, rode o script e revise o texto ao redor.
 
 Cor de ação (botões, links, ícones): azul `#3167e7`, a mesma do painel (ponto médio do degradê roxo→ciano do manual). O degradê continua nos fundos de hero, plano e CTA final.
 

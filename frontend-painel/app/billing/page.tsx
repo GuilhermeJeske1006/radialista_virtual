@@ -41,7 +41,7 @@ export default function BillingPage() {
           {status ? rotuloStatusAssinatura(status) : "Carregando…"}
         </p>
       </div>
-      <p className="mt-3 text-sm text-fg/80">WhatsApp completo, programas, vozes e vinhetas. Sem franquia ou pacotes de mensagens. O uso de IA depende da combinação de modelos de cada programa: veja abaixo o preço por hora de programa de cada uma e acompanhe o gasto no extrato.</p>
+      <p className="mt-3 text-sm text-fg/80">WhatsApp completo, programas, vozes e vinhetas. Sem franquia ou pacotes de mensagens. O uso de IA depende do tipo de programa (quanto mais fala, maior o uso): veja abaixo o preço estimado por hora de programa de cada tipo e acompanhe o gasto no extrato.</p>
       <p className="mt-2 text-sm text-fg/65">Primeira mensalidade na adesão. Na renovação: mensalidade do próximo período + uso do período encerrado. Sem uso, apenas {reais(MENSALIDADE_BRL)}. O limite financeiro impede surpresas na fatura.</p>
       <div className="mt-4">
         {(status === "trial" || status === "cancelado")

@@ -146,22 +146,52 @@ export default function CombinacaoSelect({ value, onChange, programa, disabled, 
   if (erro) {
     return (
       <p role="status" className="text-xs text-fg/65">
-        Não foi possível carregar as combinações de modelos. O radialista será gerado com a configuração padrão.
+        Não foi possível carregar o preço do locutor. O radialista será gerado com a configuração padrão.
       </p>
     );
   }
   if (!catalogo) {
-    return <p role="status" className="text-xs text-fg/65">Carregando combinações de modelos…</p>;
+    return <p role="status" className="text-xs text-fg/65">Carregando o plano de locução…</p>;
   }
   if (catalogo.combinacoes.length === 0) {
     return (
       <p role="status" className="text-xs text-fg/65">
-        As combinações de modelos ficam disponíveis após a publicação das tarifas. O radialista usa a configuração padrão.
+        O preço do locutor aparece após a publicação das tarifas. O radialista usa a configuração padrão.
       </p>
     );
   }
 
   const horasReferencia = catalogo.horas_mes_referencia ?? 30;
+  // Plano único: sem escolha de modelo. Mostra o que o cliente recebe e quanto custa o uso.
+  if (catalogo.combinacoes.length === 1) {
+    const plano = catalogo.combinacoes[0];
+    return (
+      <section aria-label="Seu plano de locução" className="@container space-y-2 rounded-xl border border-acento-claro bg-acento/5 p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-sm font-semibold text-fg">Locutor {plano.nome}</h3>
+          <span className="text-sm font-semibold text-fg tabular-nums">≈ {reais(plano.preco_hora_brl)} / hora de programa</span>
+        </div>
+        <p className="text-xs text-fg/80">{plano.descricao}</p>
+        <Estimativa c={plano} programa={programa} horasReferencia={horasReferencia} />
+        {plano.por_perfil && plano.por_perfil.length > 1 && (
+          <div className="rounded-lg bg-fg/5 px-3 py-2 text-xs text-fg/80">
+            <p className="font-medium text-fg">Preço por hora, conforme o tipo de programa</p>
+            <ul className="mt-1 space-y-0.5 tabular-nums">
+              {plano.por_perfil.map((perfil) => (
+                <li key={perfil.id}>
+                  {perfil.nome}: ≈ {reais(perfil.preco_hora_brl)} por hora (≈ {perfil.minutos_fala_por_hora.toLocaleString("pt-BR")} min de fala)
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Custo c={plano} />
+        <p className="text-xs text-fg/65">
+          {catalogo.premissas} Mensalidade de {reais(catalogo.mensalidade_brl)} à parte.
+        </p>
+      </section>
+    );
+  }
   // Exemplos gravados com o mesmo pedido: mostra uma vez só, acima dos cards.
   const pedidos = new Set(catalogo.combinacoes.flatMap((c) => (c.exemplo ? [c.exemplo.pedido] : [])));
   const pedidoComum = pedidos.size === 1 ? [...pedidos][0] : null;

@@ -321,9 +321,9 @@ export default function AjudaPage() {
                 <li>WhatsApp completo, sem franquia nem pacotes de mensagens, e sem cobrança por radialista.</li>
                 <li>
                   O uso é medido por geração (texto, voz, transcrição de áudio, trilha de vinheta) e
-                  depende da combinação de modelos de cada programa. Em <em>Modelos em uso</em> você
-                  vê o preço por hora de programa de cada combinação e pode trocar quando quiser; a
-                  troca vale para as próximas falas geradas.
+                  depende do tipo de programa: quanto mais conversa, mais fala e mais uso. A Locufy usa
+                  um único locutor (texto e voz) em todos os programas, sem escolha de modelo. Em{" "}
+                  <em>Locução em uso</em> você vê o preço estimado por hora de programa de cada tipo.
                 </li>
                 <li>
                   Você define um <strong className="text-fg">limite financeiro</strong> mensal. Ele

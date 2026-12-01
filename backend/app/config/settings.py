@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     elevenlabs_model: str = "eleven_v4"
 
     # Modelos econômicos podem ser avaliados sem trocar a voz de clientes existentes.
-    llm_model: str = "claude-opus-5"
+    llm_model: str = "claude-sonnet-5-5"
     llm_classification_model: str = "claude-haiku-4-5"
     # Modelo mais barato para as falas curtas do ao vivo (anúncio de música, identificação, retomada, chamada de
     # ouvinte), que só reescrevem dados já dados no prompt. Vazio = mesmo modelo de `llm_model` (comportamento atual).
@@ -118,9 +118,12 @@ class Settings(BaseSettings):
     # Combinações texto + voz oferecidas (ids em app/billing/combinacoes.py, nesta ordem).
     # As com Haiku mostram ao cliente a limitação de fidelidade medida nas avaliações
     # (docs/benchmarks/2026-09-25-combinacoes); remova daqui para deixar de oferecer.
-    ia_combinacoes: list[str] = ["premium_v4", "premium", "equilibrada_v4", "equilibrada", "voz_premium_v4",
-                                 "voz_premium", "texto_premium", "premium_v4_turbo", "agil",
-                                 "equilibrada_v4_turbo", "essencial", "voz_premium_v4_turbo"]
+    # Plano único (01/12/2026): o cliente não escolhe modelo. Os demais ids seguem definidos em combinacoes.py.
+    ia_combinacoes: list[str] = ["locufy"]
+    # Modelos do plano único. O texto vale para todas as falas (a divisão em modelo principal e econômico acabou);
+    # a voz é a Eleven v4.
+    plano_modelo_texto: str = "claude-sonnet-5-5"
+    plano_modelo_voz: str = "eleven_v4"
     ia_tarifas_llm: dict[str, list[float]] = {
         "claude-opus-5": [5, 25], "claude-sonnet-5": [2, 10], "claude-haiku-4-5": [1, 5],
         # Modelos 5.5 (tabela pública de 11/2026): só entram em uso por configuração, depois do A/B de qualidade.

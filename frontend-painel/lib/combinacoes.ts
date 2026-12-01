@@ -27,6 +27,16 @@ export type Combinacao = {
   preco_mes_referencia_brl?: number;
   preco_mil_caracteres_brl?: number;
   exemplo?: ExemploCombinacao | null;
+  // Preço por hora por tipo de programa: quanto mais conversa, mais fala e mais custo.
+  por_perfil?: PerfilPrograma[];
+};
+
+export type PerfilPrograma = {
+  id: string;
+  nome: string;
+  descricao: string;
+  minutos_fala_por_hora: number;
+  preco_hora_brl: number;
 };
 
 // O que cada modelo faz no locutor: o de texto escreve as falas, o de voz as transforma em áudio.
@@ -96,6 +106,8 @@ export function reaisPreciso(valor: number): string {
 const NOMES_MODELOS: Record<string, string> = {
   "claude-opus-5": "Claude Opus 5",
   "claude-sonnet-5": "Claude Sonnet 5",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-haiku-5-5": "Claude Haiku 5.5",
   "claude-haiku-4-5": "Claude Haiku 4.5",
   eleven_v4: "ElevenLabs v4",
   eleven_v4_turbo: "ElevenLabs v4 Turbo",

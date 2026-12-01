@@ -118,6 +118,18 @@ def resposta_llm(texto, entrada, saida):
                               cache_read_input_tokens=0, server_tool_use=None))
 
 
+# Antes do plano único (01/12/2026) todas estas combinações eram oferecidas; as definições seguem válidas (leitura de
+# escolhas antigas), então os testes de catálogo delas as habilitam explicitamente.
+COMBINACOES_LEGADAS = ['premium_v4', 'premium', 'equilibrada_v4', 'equilibrada', 'voz_premium_v4', 'voz_premium',
+                       'texto_premium', 'premium_v4_turbo', 'agil', 'equilibrada_v4_turbo', 'essencial',
+                       'voz_premium_v4_turbo']
+
+
+@pytest.fixture(autouse=True)
+def _combinacoes_legadas(monkeypatch):
+    monkeypatch.setattr(settings, 'ia_combinacoes', COMBINACOES_LEGADAS)
+
+
 def publicar_tarifas(ctx):
     for tarifa in (TARIFA_CLASSIFICACAO, TARIFA_TEXTO, TARIFA_VOZ):
         r = ctx.client.post('/billing/admin/tarifas', json=tarifa, headers=ctx.root)
@@ -538,12 +550,19 @@ def test_catalogo_de_combinacoes_so_com_tarifas_e_preco_por_hora(e2e, monkeypatc
     premium = catalogo['combinacoes'][0]
     # A recomendada é a Premium v4 (docs/benchmarks/2026-11-23-entrega-voz); sem ela o painel parte da primeira.
     assert not premium['recomendada'] and (premium['modelo_texto'], premium['modelo_voz']) == ('claude-opus-5', 'eleven_v3')
-    # 6 min de fala/h: 12 gerações (1500/150 tokens), 36 classificações (500/32), 6000 caracteres.
-    esperado = (calcular(TARIFA_TEXTO, {'entrada': 18000, 'saida': 1800})[1]
-                + calcular(TARIFA_CLASSIFICACAO, {'entrada': 18000, 'saida': 1152})[1]
-                + calcular(TARIFA_VOZ, {'caracteres': 6000})[1])
+    # Perfil de referência (musical com locutor, medido com LLM real): 23 gerações de 9.256/117 tokens, 69 classificações
+    # (500/32), 5.087 caracteres de voz por hora.
+    esperado = (calcular(TARIFA_TEXTO, {'entrada': 23 * 9256, 'saida': 23 * 117})[1]
+                + calcular(TARIFA_CLASSIFICACAO, {'entrada': 69 * 500, 'saida': 69 * 32})[1]
+                + calcular(TARIFA_VOZ, {'caracteres': 5087})[1])
     assert premium['preco_hora_brl'] == pytest.approx(esperado / 1_000_000, abs=1e-4)
-    assert catalogo['minutos_fala_por_hora'] == 6 and catalogo['mensalidade_brl'] == 69.9
+    assert catalogo['minutos_fala_por_hora'] == 6.5 and catalogo['mensalidade_brl'] == 69.9
+    # Quanto mais fala o tipo de programa tem, mais caro: enxuto < popular < musical com locutor < variedades.
+    por_perfil = {p['id']: p for p in premium['por_perfil']}
+    assert [p['id'] for p in premium['por_perfil']] == ['musical_enxuto', 'popular', 'musical_curado', 'variedades']
+    assert premium['por_perfil'][0]['preco_hora_brl'] < premium['por_perfil'][1]['preco_hora_brl'] \
+        < premium['por_perfil'][2]['preco_hora_brl'] < premium['por_perfil'][3]['preco_hora_brl']
+    assert por_perfil['musical_curado']['preco_hora_brl'] == premium['preco_hora_brl']
     # Programa sem escolha usa os modelos padrão; o painel mostra quais são.
     assert catalogo['padrao'] == {'texto': settings.llm_model, 'voz': settings.elevenlabs_model}
     # Explica só os modelos das combinações oferecidas, dizendo se escrevem ou falam.
@@ -691,10 +710,24 @@ def test_catalogo_mostra_composicao_do_custo_e_preco_do_exemplo(e2e, monkeypatch
     assert combos['voz_premium']['exemplo'] is None  # sem exemplo gravado, o card só não mostra o áudio
     partes = premium['custo_hora_brl']
     assert sum(partes.values()) == pytest.approx(premium['preco_hora_brl'], abs=1e-3)
-    assert partes['voz'] == pytest.approx(calcular(TARIFA_VOZ, {'caracteres': 6000})[1] / 1e6, abs=1e-4)
+    assert partes['voz'] == pytest.approx(calcular(TARIFA_VOZ, {'caracteres': 5087})[1] / 1e6, abs=1e-4)
     assert premium['preco_mes_referencia_brl'] == pytest.approx(premium['preco_hora_brl'] * 30, abs=1e-2)
     assert premium['preco_mil_caracteres_brl'] == pytest.approx(1.1)
     # Preço do exemplo = unidades medidas na geração × tarifa vigente (texto + voz).
     esperado = (calcular(TARIFA_TEXTO, {'entrada': 2800, 'saida': 160})[1] + calcular(TARIFA_VOZ, {'caracteres': 480})[1]) / 1e6
     assert premium['exemplo']['preco_brl'] == pytest.approx(esperado, abs=1e-4)
     assert premium['exemplo']['audio_url'] == '/exemplos/combinacoes/premium.mp3' and premium['exemplo']['voz_padrao']
+
+
+def test_plano_unico_e_a_unica_combinacao_oferecida_por_padrao(e2e, monkeypatch):
+    monkeypatch.setattr(settings, 'ia_combinacoes', ['locufy'])
+    publicar_tarifas(e2e)
+    tarifa_texto = {**TARIFA_SONNET, 'modelo': settings.plano_modelo_texto}
+    for tarifa in (tarifa_texto, {**TARIFA_VOZ, 'modelo': settings.plano_modelo_voz}):
+        assert e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root).status_code == 200
+    catalogo = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
+    assert [c['id'] for c in catalogo['combinacoes']] == ['locufy']
+    plano = catalogo['combinacoes'][0]
+    assert (plano['modelo_texto'], plano['modelo_voz']) == (settings.plano_modelo_texto, 'eleven_v4')
+    assert plano['recomendada'] and plano['preco_hora_brl'] > 0
+    assert catalogo['padrao'] == {'texto': settings.llm_model, 'voz': settings.elevenlabs_model}

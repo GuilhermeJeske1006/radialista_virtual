@@ -119,9 +119,9 @@ Stripe. Primeira mensalidade na adesão; na renovação, a fatura traz a mensali
 período mais o uso de IA do período encerrado. Sem uso, só a mensalidade. WhatsApp completo,
 sem franquia nem pacotes de mensagens, e sem cobrança por radialista.
 O uso é medido por geração (texto, voz, transcrição de áudio, trilha de vinheta) e o preço
-depende da combinação de modelos de texto e voz de cada programa. Em "Modelos em uso" a tela
-mostra o preço por hora de programa de cada combinação e permite trocar quando quiser; a troca
-vale para as próximas falas geradas. "Tarifas e testes" lista as tarifas vigentes de cada
+depende do tipo de programa: quanto mais fala (programa de conversa), maior o uso. O Locufy usa
+um único locutor (texto e voz) em todos os programas, sem escolha de modelo. Em "Locução em uso"
+a tela mostra o preço estimado por hora de programa de cada tipo. "Tarifas e testes" lista as tarifas vigentes de cada
 modelo. Reproduzir áudio já gerado não gera nova cobrança.
 Limite financeiro: o admin define na tela Assinatura. Ele controla o total comprometido: uso do
 ciclo atual, operações em andamento e uso ainda não pago de ciclos anteriores. A Visão geral

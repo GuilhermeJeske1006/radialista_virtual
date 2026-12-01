@@ -34,6 +34,23 @@ LIMITACAO_V4 = "Voz lançada em setembro de 2026. Não aceita ajuste de velocida
 # Escuta às cegas de 23/11/2026 (docs/benchmarks/2026-11-23-entrega-voz): mesmas vozes, v4 nota 4,17 e v3 2,17.
 LIMITACAO_V3 = "Na escuta às cegas, soou menos natural que a v4 com as mesmas vozes (entonação, pronúncia e ritmo)."
 
+# Plano único (01/12/2026): o cliente não escolhe modelo. Um só locutor, equilibrado: texto do modelo definido em
+# settings.plano_modelo_texto (instruções de rádio no prompt, ver app.live.formatos) e a voz Eleven v4, a mais natural
+# na escuta às cegas. As combinações abaixo seguem definidas para ler escolhas antigas e para o script de
+# comparação, mas só o plano único é oferecido (settings.ia_combinacoes).
+PLANO_UNICO = "locufy"
+
+
+def plano_unico() -> "Combinacao":
+    return Combinacao(
+        PLANO_UNICO, "Locufy", settings.plano_modelo_texto, settings.plano_modelo_voz,
+        "Locução de rádio com pique, contexto e voz natural, com direção vocal (empolgação ou calma). "
+        "Um só plano, ajustado para equilibrar qualidade e custo.",
+        LIMITACAO_V4 if settings.plano_modelo_voz in ("eleven_v4", "eleven_v4_turbo") else "",
+        recomendada=True,
+    )
+
+
 # Todas as combinações dos 3 modelos de texto com as 4 vozes (v4 tem
 # a tarifa cheia da v3; a ordem oferecida vem de settings.ia_combinacoes, v4 antes da v3). Limitações
 # vêm das avaliações em docs/benchmarks (2026-09-24-economia, 2026-09-25-combinacoes, 2026-10-08-eleven-v4
@@ -118,6 +135,14 @@ MODELOS = {
         "funcao": "texto",
         "descricao": "Texto natural com custo menor. Em pautas com muitos detalhes, fica menos elaborado que o Opus.",
     },
+    "claude-sonnet-5-5": {
+        "funcao": "texto",
+        "descricao": "Texto natural e conectado, com bom equilíbrio entre qualidade e custo.",
+    },
+    "claude-haiku-5-5": {
+        "funcao": "texto",
+        "descricao": "Texto rápido e de menor custo, guiado por instruções detalhadas de locução de rádio.",
+    },
     "claude-haiku-4-5": {
         "funcao": "texto",
         "descricao": "O de menor custo. Nas avaliações, chegou a acrescentar fato não informado e a passar do "
@@ -146,21 +171,42 @@ MODELOS = {
     },
 }
 
-# Premissas da simulação: 10% de fala nova (6 min por hora de programa; o resto é música
-# e áudio pronto), 2 gerações por minuto de fala com 1.500/150 tokens, 3 classificações
-# auxiliares de 500/32 tokens por geração e 1.000 caracteres de locução por minuto.
-MINUTOS_FALA_POR_HORA = 6
-GERACOES_POR_MINUTO = 2
-TOKENS_ENTRADA_GERACAO, TOKENS_SAIDA_GERACAO = 1500, 150
+# Premissas de preço (01/12/2026), medidas em simulação de 1 h com LLM real (Sonnet 5.5, prompt completo de produção, sem
+# cache de prompt: pior caso) em docs/analises/2026-12-01-custo-por-tipo-de-programa.md. O preço depende de quanta fala o
+# tipo de programa tem: programa musical enxuto fala pouco, programa de conversa fala várias vezes mais. A estimativa
+# antiga (1.500 tokens por geração) subestimava o prompt real em cerca de 6 vezes.
+@dataclass(frozen=True)
+class PerfilPrograma:
+    id: str
+    nome: str
+    descricao: str
+    minutos_fala: float      # minutos de fala nova por hora de programa
+    geracoes: int            # chamadas ao modelo de texto por hora (inclui as reescritas)
+    tokens_entrada: int      # média por chamada
+    tokens_saida: int        # média por chamada
+    caracteres: int          # caracteres de voz por hora
+
+
+PERFIS = (
+    PerfilPrograma("musical_enxuto", "Musical enxuto", "Pouca fala: o locutor só situa a música.",
+                   1.7, 11, 7608, 109, 1316),
+    PerfilPrograma("popular", "Popular e regional", "Recados, histórias curtas e vida local entre as músicas.",
+                   4.7, 14, 7267, 186, 3524),
+    PerfilPrograma("musical_curado", "Musical com locutor", "Música no centro, com links de rádio entre as faixas.",
+                   6.5, 23, 9256, 117, 5087),
+    PerfilPrograma("variedades", "Variedades e conversa", "Muita fala: serviço, assuntos do dia e quadros.",
+                   18.8, 27, 8330, 324, 14501),
+)
+PERFIL_REFERENCIA = "musical_curado"
+MINUTOS_FALA_POR_HORA = next(p.minutos_fala for p in PERFIS if p.id == PERFIL_REFERENCIA)
 CLASSIFICACOES_POR_GERACAO = 3
 TOKENS_ENTRADA_CLASSIFICACAO, TOKENS_SAIDA_CLASSIFICACAO = 500, 32
-CARACTERES_POR_MINUTO = 1000
 # Cenário mostrado quando ainda não há programa: 1 hora por dia, 30 dias.
 HORAS_MES_REFERENCIA = 30
 
 PREMISSAS = (
-    f"Estimativa com {MINUTOS_FALA_POR_HORA} minutos de fala nova por hora de programa; música e áudios "
-    "já prontos não geram nova cobrança. O valor faturado segue as unidades realmente medidas."
+    "Estimativa para um programa musical com locutor (≈ 6 a 7 minutos de fala por hora); programas com mais conversa "
+    "usam mais. Música e áudios já prontos não geram nova cobrança. O valor faturado segue as unidades realmente medidas."
 )
 
 # Exemplos gerados por scripts/validar_combinacoes.py --exportar-exemplos: texto e áudio
@@ -177,7 +223,7 @@ def exemplos():
 
 
 def habilitadas():
-    por_id = {c.id: c for c in COMBINACOES}
+    por_id = {c.id: c for c in (*COMBINACOES, plano_unico())}
     return [por_id[i] for i in settings.ia_combinacoes if i in por_id]
 
 
@@ -185,20 +231,16 @@ def _brl(micro):
     return float((Decimal(micro) / MICRO).quantize(Decimal("0.0001")))
 
 
-def _componentes_hora(tarifas):
-    geracoes = MINUTOS_FALA_POR_HORA * GERACOES_POR_MINUTO
-    classificacoes = geracoes * CLASSIFICACOES_POR_GERACAO
+def _componentes_hora(tarifas, perfil=None):
+    perfil = perfil or next(p for p in PERFIS if p.id == PERFIL_REFERENCIA)
+    classificacoes = perfil.geracoes * CLASSIFICACOES_POR_GERACAO
     return {
-        "texto": calcular(tarifas["texto"], {"entrada": TOKENS_ENTRADA_GERACAO * geracoes,
-                                             "saida": TOKENS_SAIDA_GERACAO * geracoes})[1],
+        "texto": calcular(tarifas["texto"], {"entrada": perfil.tokens_entrada * perfil.geracoes,
+                                             "saida": perfil.tokens_saida * perfil.geracoes})[1],
         "classificacao": calcular(tarifas["classificacao"], {"entrada": TOKENS_ENTRADA_CLASSIFICACAO * classificacoes,
                                                              "saida": TOKENS_SAIDA_CLASSIFICACAO * classificacoes})[1],
-        "voz": calcular(tarifas["voz"], {"caracteres": CARACTERES_POR_MINUTO * MINUTOS_FALA_POR_HORA})[1],
+        "voz": calcular(tarifas["voz"], {"caracteres": perfil.caracteres})[1],
     }
-
-
-def _preco_hora(tarifa_texto, tarifa_classificacao, tarifa_voz):
-    return sum(_componentes_hora({"texto": tarifa_texto, "classificacao": tarifa_classificacao, "voz": tarifa_voz}).values())
 
 
 def _exemplo(c, tarifas):
@@ -216,6 +258,8 @@ def _exemplo(c, tarifas):
 def _publica(c, tarifas):
     componentes = _componentes_hora(tarifas)
     preco_hora = sum(componentes.values())
+    por_perfil = [{"id": p.id, "nome": p.nome, "descricao": p.descricao, "minutos_fala_por_hora": p.minutos_fala,
+                   "preco_hora_brl": _brl(sum(_componentes_hora(tarifas, p).values()))} for p in PERFIS]
     return {
         "id": c.id, "nome": c.nome, "descricao": c.descricao, "limitacoes": c.limitacoes,
         "recomendada": c.recomendada, "modelo_texto": c.texto, "modelo_voz": c.voz,
@@ -224,6 +268,7 @@ def _publica(c, tarifas):
         "preco_mes_referencia_brl": _brl(preco_hora * HORAS_MES_REFERENCIA),
         # Preço de 1.000 caracteres de locução (≈ 1 minuto de fala), com câmbio e acréscimo.
         "preco_mil_caracteres_brl": _brl(calcular(tarifas["voz"], {"caracteres": 1000})[1]),
+        "por_perfil": por_perfil,
         "exemplo": _exemplo(c, tarifas),
         "tarifas": tarifas,
     }

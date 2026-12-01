@@ -188,6 +188,8 @@ async def criar_tabelas():
     aplicar_relogio(engine)
     from app.db.migrations.voz_v4_20261123 import aplicar as aplicar_voz_v4
     aplicar_voz_v4(engine)
+    from app.db.migrations.plano_unico_20261201 import aplicar as aplicar_plano_unico
+    aplicar_plano_unico(engine)
     garantir_colunas_interaction_log()
     garantir_colunas_fila_ao_vivo()
     garantir_colunas_musica_historico()

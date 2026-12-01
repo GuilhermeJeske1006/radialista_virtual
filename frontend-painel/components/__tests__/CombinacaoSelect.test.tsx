@@ -63,7 +63,7 @@ it("mostra exemplo em áudio, texto gerado e composição do custo", async () =>
     exemplo: { pedido: "Anuncie Twist and Shout.", texto: "Boa tarde, Curitiba!", audio_url: "/exemplos/combinacoes/premium.mp3",
       duracao_segundos: 23.8, caracteres_voz: 480, voz_padrao: true, preco_brl: 0.0567 },
   };
-  api.mockResolvedValue({ ...catalogo, horas_mes_referencia: 30, combinacoes: [completa] });
+  api.mockResolvedValue({ ...catalogo, horas_mes_referencia: 30, combinacoes: [completa, catalogo.combinacoes[1]] });
   render(<CombinacaoSelect value="premium" onChange={vi.fn()} />);
   const audio = await screen.findByLabelText("Exemplo da combinação Premium");
   expect(audio).toHaveAttribute("src", "/exemplos/combinacoes/premium.mp3");
@@ -93,4 +93,28 @@ it("explica o que cada modelo faz, separando texto e voz", async () => {
   const voz = screen.getByText("Modelos de voz").parentElement!;
   expect(within(voz).getByText("ElevenLabs v3")).toBeInTheDocument();
   expect(within(voz).getByText("A mais expressiva.")).toBeInTheDocument();
+});
+
+it("plano único: mostra o plano fixo, sem lista de modelos nem opção de troca", async () => {
+  const unico = {
+    ...catalogo,
+    combinacoes: [{ id: "locufy", nome: "Locufy", descricao: "Locução de rádio com pique, contexto e voz natural.",
+      limitacoes: "Não aceita ajuste de velocidade da fala.", recomendada: true,
+      modelo_texto: "claude-sonnet-5-5", modelo_voz: "eleven_v4", preco_hora_brl: 4.2,
+      por_perfil: [
+        { id: "musical_enxuto", nome: "Musical enxuto", descricao: "", minutos_fala_por_hora: 1.7, preco_hora_brl: 3.66 },
+        { id: "variedades", nome: "Variedades e conversa", descricao: "", minutos_fala_por_hora: 18.8, preco_hora_brl: 22.45 },
+      ] }],
+  };
+  api.mockResolvedValue(unico);
+  const onChange = vi.fn();
+  render(<CombinacaoSelect value={null} onChange={onChange} />);
+  expect(await screen.findByText(/Locutor Locufy/)).toBeInTheDocument();
+  expect(screen.getByText(/4,20 \/ hora de programa/)).toBeInTheDocument();
+  expect(screen.getByText(/Musical enxuto: ≈ R\$\s3,66 por hora/)).toBeInTheDocument();
+  expect(screen.getByText(/Variedades e conversa: ≈ R\$\s22,45 por hora/)).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  expect(screen.queryByText(/O que muda entre os modelos/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Dá para trocar depois/)).not.toBeInTheDocument();
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith(unico.combinacoes[0]));
 });

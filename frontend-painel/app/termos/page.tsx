@@ -139,9 +139,8 @@ export default function TermosPage() {
               produzidos por modelos de IA de forma probabilística. Podem conter imprecisões,
               informações desatualizadas ou respostas inesperadas. A Locufy é uma ferramenta de
               produção de conteúdo, não uma fonte de veracidade factual — a responsabilidade editorial
-              final é sempre da rádio. A qualidade varia conforme a combinação de modelos de texto e
-              voz escolhida para cada programa; as limitações conhecidas de cada combinação são
-              exibidas no painel antes da escolha.
+              final é sempre da rádio. A Locufy usa um único conjunto de modelos de texto e voz para
+              todos os programas; as limitações conhecidas dele são exibidas no painel.
             </p>
           </section>
 
@@ -183,9 +182,9 @@ export default function TermosPage() {
               Cada uso é cobrado pela tarifa em reais vigente no momento da operação para o modelo
               utilizado, publicada na tela de Assinatura e consumo. As tarifas consideram o custo dos
               provedores de IA e o câmbio vigente quando foram publicadas; não são repasse exato da
-              fatura desses provedores. O custo depende da combinação de modelos de texto e voz
-              escolhida para cada programa ou radialista: estimativas de preço por hora exibidas no
-              painel são referência, e a cobrança segue o consumo efetivamente medido. Podemos
+              fatura desses provedores. O custo depende do tipo de programa (quanto mais fala, maior o
+              uso) e do tempo no ar: estimativas de preço por hora exibidas no painel e no site são
+              referência, e a cobrança segue o consumo efetivamente medido. Podemos
               alterar tarifas publicando a nova tabela com antecedência razoável antes de ela entrar
               em vigor; usos anteriores mantêm a tarifa vigente quando ocorreram. Reproduzir áudio já
               gerado não gera nova cobrança.
