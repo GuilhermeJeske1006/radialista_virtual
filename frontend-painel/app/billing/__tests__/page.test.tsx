@@ -22,7 +22,8 @@ it("status legível e botão de regularizar com estado de envio", async () => {
   render(<BillingPage />);
   expect(await screen.findByText("Pagamento pendente")).toBeInTheDocument();
   expect(screen.queryByText("inadimplente")).not.toBeInTheDocument();
-  expect(screen.getByText(/R\$\s69,90\/mês/)).toBeInTheDocument();
+  expect(screen.getByText(/Sem mensalidade/)).toBeInTheDocument();
+  expect(screen.queryByText(/69,90/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Regularizar pagamento" }));
   // Segundo clique não abre outra sessão do portal enquanto a primeira carrega.
   expect(screen.getByRole("button", { name: "Abrindo…" })).toBeDisabled();
@@ -33,6 +34,6 @@ it("status legível e botão de regularizar com estado de envio", async () => {
 it("conta sem assinatura vê o botão de assinar", async () => {
   api.mockResolvedValue({ plano_status: "trial" });
   render(<BillingPage />);
-  expect(await screen.findByRole("button", { name: "Assinar Locufy Flex" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Cadastrar cartão e ativar" })).toBeInTheDocument();
   expect(screen.getByText("Aguardando assinatura")).toBeInTheDocument();
 });

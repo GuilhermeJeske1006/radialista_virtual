@@ -7,7 +7,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api", () => ({ apiFetch: api }));
 
 const catalogo = {
-  mensalidade_brl: 69.9, minutos_fala_por_hora: 6, premissas: "Estimativa com 6 minutos de fala nova.",
+  minutos_fala_por_hora: 6, premissas: "Estimativa com 6 minutos de fala nova.",
   combinacoes: [
     { id: "premium", nome: "Premium", descricao: "Voz expressiva", limitacoes: "Maior custo", recomendada: true,
       modelo_texto: "claude-opus-5", modelo_voz: "eleven_v3", preco_hora_brl: 2.5 },
@@ -25,7 +25,7 @@ it("pré-seleciona a recomendada e mostra modelos, preço e limitações", async
   expect(screen.getByText("ElevenLabs v3")).toBeInTheDocument();
   expect(screen.getByText(/2,50 \/ hora de programa/)).toBeInTheDocument();
   expect(screen.getByText(/Limitações: Sem direção vocal/)).toBeInTheDocument();
-  expect(screen.getByText(/Mensalidade de R\$\s69,90 à parte/)).toBeInTheDocument();
+  expect(screen.getByText(/Você paga só pelo uso, sem mensalidade/)).toBeInTheDocument();
   await waitFor(() => expect(onChange).toHaveBeenCalledWith(catalogo.combinacoes[0]));
 });
 

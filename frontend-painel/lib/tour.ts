@@ -1,4 +1,3 @@
-import { formatarReais, PRECO_MENSAL_FLEX } from "./planos";
 import { ConfiguracaoInicialEstado } from "./useConfiguracaoInicial";
 
 // appPronto e' do aparelho (localStorage/app instalado, ver lib/instalarApp.ts), nao da conta --
@@ -20,7 +19,7 @@ export const PASSOS_TOUR: PassoTour[] = [
   {
     numero: 1,
     titulo: "Ative sua assinatura",
-    texto: `O Locufy Flex libera a geração com IA e o ao vivo: R$ ${formatarReais(PRECO_MENSAL_FLEX)}/mês + uso, com limite financeiro definido por você.`,
+    texto: `O Locufy Flex libera a geração com IA e o ao vivo, sem mensalidade: você paga só o uso, com limite financeiro definido por você.`,
     cta: "Ativar assinatura",
     href: "/onboarding/assinatura",
     feito: (e) => e.assinaturaAtiva,

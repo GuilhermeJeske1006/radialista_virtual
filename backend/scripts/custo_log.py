@@ -5,7 +5,7 @@
 
 Lê stdin. `--horas` é a duração do programa no período (padrão: do primeiro ao último log de consumo). Mostra tokens
 e USD por modelo, caracteres e USD de voz, custo por hora e a margem do plano Flex (docs/simulacao-plano-consumo.md):
-cliente paga R$ 69,90 + 2 × custo direto; sobra = receita × 0,90 − 1,15 × custo − R$ 52 (base operacional).
+cliente paga só o uso (sem mensalidade desde 01/12/2026): 2 × custo direto; sobra = receita × 0,90 − 1,15 × custo − R$ 52 (base operacional).
 Os USD vêm das tarifas do código (settings); a voz usa o preço por mil caracteres de settings, a confirmar na fatura.
 """
 import argparse
@@ -19,7 +19,7 @@ LLM = re.compile(r"llm_consumo modelo=(?P<m>\S+) entrada=(?P<i>\d+) saida=(?P<o>
 TTS = re.compile(r"tts_consumo modelo=(?P<m>\S+) caracteres=(?P<c>\d+) usd=(?P<usd>[\d.]+)")
 HORA = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
 
-MENSALIDADE_BRL = 69.90
+MENSALIDADE_BRL = 0.0  # plano sem mensalidade desde 01/12/2026: receita = só o uso de IA
 ACRESCIMO = 2.0  # cobrado = 2 × custo direto
 TAXAS = 0.10
 RESERVA = 0.15
@@ -95,7 +95,7 @@ def main(argv=None, entrada=None):
     m = margem(brl_h, a.dias_mes * a.horas_dia)
     print(f"Em reais: R$ {brl_h:.2f}/h de custo, R$ {m['cobrado_hora']:.2f}/h cobrado (2×; o site promete ≈ R$ 8,35/h)")
     print(f"Mensal ({a.dias_mes} dias × {a.horas_dia:g} h): custo R$ {m['custo_mes']:.0f}, cliente paga R$ {m['receita']:.0f} "
-          f"(mensalidade R$ 69,90 + uso), sobra R$ {m['sobra']:.0f}, margem {100 * m['margem']:.0f}%")
+          f"(só uso de IA, sem mensalidade), sobra R$ {m['sobra']:.0f}, margem {100 * m['margem']:.0f}%")
     return 0
 
 

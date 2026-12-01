@@ -6,8 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.auth.dependencies import exigir_admin, get_current_account
 from app.billing.limites import mensagens_respondidas_no_mes
-from app.billing.stripe_client import cliente, criar_sessao_checkout, criar_portal_sessao, obter_cartao_mais_recente, dados_stripe, CartaoSalvoNaoEncontrado
-from app.billing.fechamento import fechar, registrar_pagamento, atualizar_ciclo, assinatura_fatura
+from app.billing.stripe_client import cliente, criar_sessao_checkout, segredo_de_confirmacao, criar_portal_sessao, obter_cartao_mais_recente, dados_stripe, CartaoSalvoNaoEncontrado
+from app.billing.fechamento import fechar, registrar_pagamento, atualizar_ciclo, assinatura_fatura, cartao_confirmado
 from app.billing.flex import conta_consumo
 from app.config.settings import settings
 from app.db.database import get_db
@@ -33,8 +33,9 @@ def checkout(dados: CheckoutRequest, account=Depends(get_current_account), db=De
         sub = criar_sessao_checkout(account, 'flex', db, dados.usar_cartao_salvo)
     except CartaoSalvoNaoEncontrado:
         raise HTTPException(409, 'Nenhum cartão salvo. Informe um novo cartão.') from None
-    secret = dados_stripe(sub.latest_invoice).get('confirmation_secret')
-    return {'client_secret': secret.get('client_secret') if secret else None}
+    # 'setup' = só guarda o cartão (sem mensalidade); None/None = cartão salvo já está na assinatura.
+    client_secret, tipo = segredo_de_confirmacao(sub)
+    return {'client_secret': client_secret, 'tipo': tipo}
 
 
 @router.post('/portal')
@@ -51,7 +52,7 @@ def cartao(account=Depends(get_current_account), _admin=Depends(exigir_admin)):
 
 @router.get('/status')
 def status_plano(account=Depends(get_current_account), db=Depends(get_db)):
-    return {'plano': 'flex', 'plano_status': account.plano_status, 'mensalidade_brl': 69.90,
+    return {'plano': 'flex', 'plano_status': account.plano_status,
         'agentes_usados': db.query(RadioConfig).filter_by(account_id=account.id).count(),
         'agentes_limite': None, 'agentes_extras': 0,
         'mensagens_usadas': mensagens_respondidas_no_mes(db, account.id),
@@ -65,24 +66,31 @@ def oferta_encerrada(_admin=Depends(exigir_admin)):
     raise HTTPException(410, 'Locufy Flex inclui WhatsApp completo, sem pacotes ou planos adicionais')
 
 
-@router.post('/confirmar')
-def confirmar(account=Depends(get_current_account), db=Depends(get_db), _admin=Depends(exigir_admin)):
-    # Webhook pode atrasar: consulta o Stripe direto para liberar quem acabou de pagar a adesão.
-    if not account.stripe_subscription_id or account.plano_status == 'ativo':
-        return {'plano_status': account.plano_status}
-    try:
-        sub = dados_stripe(cliente().v1.subscriptions.retrieve(account.stripe_subscription_id, {'expand': ['latest_invoice']}))
-    except stripe.StripeError:
-        raise HTTPException(502, 'Não foi possível confirmar o pagamento agora. Tente novamente.') from None
+def confirmar_adesao(db, account, c):
+    """Consulta o Stripe direto e ativa a conta quando a adesão (fatura R$ 0 + cartão salvo) está concluída."""
+    sub = dados_stripe(c.v1.subscriptions.retrieve(account.stripe_subscription_id, {'expand': ['latest_invoice']}))
     invoice = dados_stripe(sub.get('latest_invoice'))
     # Renovações dependem do fechamento de consumo (invoice.created); ficam só com o webhook.
     if (isinstance(invoice, dict) and invoice.get('billing_reason') == 'subscription_create'
             and assinatura_fatura(invoice) == account.stripe_subscription_id and invoice.get('status') == 'paid'):
+        # O cartão já veio na assinatura expandida; evita segunda ida ao Stripe.
+        cartao = bool(invoice.get('amount_paid') or invoice.get('total') or sub.get('default_payment_method'))
         conta_consumo(db, account.id)
         db.refresh(account)
-        registrar_pagamento(db, account, invoice)
+        registrar_pagamento(db, account, invoice, cartao_ok=cartao)
         atualizar_ciclo(db, account, invoice)
         db.commit()
+
+
+@router.post('/confirmar')
+def confirmar(account=Depends(get_current_account), db=Depends(get_db), _admin=Depends(exigir_admin)):
+    # Webhook pode atrasar: consulta o Stripe direto para liberar quem acabou de salvar o cartão.
+    if not account.stripe_subscription_id or account.plano_status == 'ativo':
+        return {'plano_status': account.plano_status}
+    try:
+        confirmar_adesao(db, account, cliente())
+    except stripe.StripeError:
+        raise HTTPException(502, 'Não foi possível confirmar o cartão agora. Tente novamente.') from None
     return {'plano_status': account.plano_status}
 
 
@@ -110,12 +118,18 @@ async def webhook_stripe(request: Request, db: Session = Depends(get_db)):
                 if tipo == 'invoice.created' and invoice.get('billing_reason') != 'subscription_create':
                     fechar(db, account, invoice, c)
                 elif tipo in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required', 'invoice.finalized'):
-                    registrar_pagamento(db, account, invoice, pendente=tipo != 'invoice.finalized')
+                    registrar_pagamento(db, account, invoice, pendente=tipo != 'invoice.finalized',
+                        cartao_ok=cartao_confirmado(c, account, invoice))
                     atualizar_ciclo(db, account, invoice)
+        elif tipo == 'setup_intent.succeeded' and account.stripe_subscription_id and account.plano_status != 'ativo':
+            # Cartão salvo na adesão sem mensalidade: é o que libera a conta (a fatura de R$ 0 já nasce paga).
+            confirmar_adesao(db, account, c)
         elif tipo in ('customer.subscription.updated', 'customer.subscription.deleted') and dados['id'] == account.stripe_subscription_id:
             sub = dados_stripe(c.v1.subscriptions.retrieve(dados['id']))
             if sub['status'] in ('canceled', 'unpaid', 'past_due'):
                 account.plano_status = 'cancelado' if sub['status'] == 'canceled' else 'inadimplente'
+            elif sub['status'] == 'active' and sub.get('default_payment_method') and account.plano_status == 'trial':
+                confirmar_adesao(db, account, c)  # cartão acabou de ser salvo na assinatura de R$ 0
             # Cancelamento: uma única fatura final, apenas uso, sem mensalidade futura.
             if sub['status'] == 'canceled':
                 anterior = db.scalar(select(FaturaConsumo).where(FaturaConsumo.account_id == account.id, FaturaConsumo.assinatura == sub['id']).order_by(FaturaConsumo.fim.desc()).limit(1))

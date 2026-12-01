@@ -187,7 +187,7 @@ export default function CombinacaoSelect({ value, onChange, programa, disabled, 
         )}
         <Custo c={plano} />
         <p className="text-xs text-fg/65">
-          {catalogo.premissas} Mensalidade de {reais(catalogo.mensalidade_brl)} à parte.
+          {catalogo.premissas} Você paga só pelo uso, sem mensalidade.
         </p>
       </section>
     );
@@ -287,7 +287,7 @@ export default function CombinacaoSelect({ value, onChange, programa, disabled, 
       </div>
       <p className="text-xs text-fg/65">
         {catalogo.premissas} Exemplos gravados com a voz padrão do Locufy; o seu radialista pode usar outra voz. Ouvir os
-        exemplos é gratuito. Mensalidade de {reais(catalogo.mensalidade_brl)} à parte.
+        exemplos é gratuito. Você paga só pelo uso, sem mensalidade.
       </p>
     </fieldset>
   );

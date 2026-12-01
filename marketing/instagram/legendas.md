@@ -21,8 +21,9 @@ Os três carrosséis primeiro formam a grade do perfil em `out/grade-perfil.png`
 ## Antes de publicar
 
 - O link da bio deve levar a https://locufybr.com/#ouvir.
-- As amostras de "Ouça antes" no site ainda usam as vozes Paulo e Yasmin no modelo eleven_v3. Na escuta às cegas de
-  23/11 essa combinação teve a pior nota. Antes de mandar tráfego para `#ouvir`, vale regravar as três amostras em v4.
+- As amostras de "Ouça antes" no site foram regravadas em v4 em 01/12/2026 (Paulo e Yasmin, `scripts/gerar_demo_landing.py`); falta só a escuta humana.
+- **Preço desatualizado (01/12/2026):** o Locufy Flex não tem mais mensalidade de R$ 69,90 nem escolha de combinação. Peças A6, B1–B3, S1-4,
+  S3-2, T02-4 e o reel V8 ainda mostram "R$ 69,90/mês" e as combinações antigas: refazer antes de publicar e reagendar os posts já agendados.
 - Nada de `grátis` ou `sem cartão` nas respostas e comentários: o cadastro exige o Locufy Flex com cartão.
 
 ---

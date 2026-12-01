@@ -100,7 +100,18 @@ def adesao_nova(db, account, invoice):
             FaturaConsumo.assinatura == account.stripe_subscription_id).limit(1)))
 
 
-def registrar_pagamento(db, account, invoice, *, pendente=True):
+def cartao_confirmado(stripe_client, account, invoice):
+    """Sem mensalidade, a fatura de adesão é R$ 0 e já nasce paga: só o cartão salvo na assinatura
+    prova que a pessoa concluiu o cadastro. Fatura com valor cobrado já prova o cartão."""
+    if invoice.get('billing_reason') != 'subscription_create' or invoice.get('amount_paid') or invoice.get('total'):
+        return True
+    sub = dados_stripe(stripe_client.v1.subscriptions.retrieve(account.stripe_subscription_id))
+    return bool(sub.get('default_payment_method'))
+
+
+def registrar_pagamento(db, account, invoice, *, pendente=True, cartao_ok=True):
+    if invoice.get('status') == 'paid' and not cartao_ok:
+        return  # adesão de R$ 0 sem cartão: a conta não ativa; setup_intent.succeeded / confirmar retomam
     conta_consumo(db, account.id)
     fatura = db.get(FaturaConsumo, invoice['id'])
     if fatura is None:

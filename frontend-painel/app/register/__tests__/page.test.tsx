@@ -32,7 +32,8 @@ async function criarConta() {
   await userEvent.type(screen.getByLabelText("Confirmar senha"), "12345678");
   await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
   await userEvent.type(await screen.findByLabelText("Nome da rádio"), "Rádio Sintonia");
-  expect(screen.getByText(/R\$\s69,90\/mês/)).toBeInTheDocument();
+  expect(screen.getByText(/Sem mensalidade/)).toBeInTheDocument();
+  expect(screen.queryByText(/69,90/)).not.toBeInTheDocument();
   expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("Sua rádio");
   await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 }

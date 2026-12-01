@@ -69,7 +69,7 @@ export default function ConsumoIACard({ plano }: { plano?: string }) {
     {consumo && <>
       {consumo.ciclo_inicio && consumo.ciclo_fim && <p className="text-sm text-fg/65">Ciclo: {data(consumo.ciclo_inicio)} — {data(consumo.ciclo_fim)}</p>}
       <dl className="grid gap-4 sm:grid-cols-3">
-        {([["Uso a faturar", consumo.consumo_brl], ["Previsão com mensalidade", consumo.previsao_brl], ["Operações em andamento", consumo.reservado_brl]] as const).map(([rotulo, valor]) =>
+        {([["Uso a faturar", consumo.consumo_brl], ["Previsão do ciclo", consumo.previsao_brl], ["Operações em andamento", consumo.reservado_brl]] as const).map(([rotulo, valor]) =>
           <div key={rotulo} className="rounded-xl border border-border-strong bg-bg p-4">
             <dt className="text-xs font-medium uppercase tracking-wide text-fg/65">{rotulo}</dt>
             <dd className="mt-1 text-2xl font-bold text-fg tabular-nums">{reais(valor)}</dd>

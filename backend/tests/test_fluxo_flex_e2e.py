@@ -137,16 +137,17 @@ def publicar_tarifas(ctx):
 
 
 def ativar(ctx, inicio, fim):
-    """Adesão: primeira fatura só com a mensalidade; ativa a conta e registra o ciclo."""
+    """Adesão sem mensalidade: fatura de R$ 0 e cartão salvo na assinatura ativam a conta e registram o ciclo."""
     with ctx.Sessao() as db, db.begin():
         db.get(Account, ctx.ids.account).stripe_subscription_id = 'sub_e2e'
     primeira = {
         'id': 'in_adesao', 'customer': 'cus_e2e', 'status': 'paid', 'billing_reason': 'subscription_create',
         'parent': {'subscription_details': {'subscription': 'sub_e2e'}},
-        'period_start': inicio, 'period_end': inicio, 'total': 6990,
+        'period_start': inicio, 'period_end': inicio, 'total': 0, 'amount_paid': 0,
         'lines': {'data': [{'parent': {'type': 'subscription_item_details'}, 'period': {'start': inicio, 'end': fim}}]},
     }
     ctx.stripe.v1.invoices.retrieve.return_value = primeira
+    ctx.stripe.v1.subscriptions.retrieve.return_value = {'id': 'sub_e2e', 'status': 'active', 'default_payment_method': 'pm_e2e'}
     # Rascunho da adesão não recebe consumo (não há consumo anterior à assinatura).
     assert evento(ctx, 'invoice.created', {**primeira, 'status': 'draft'}, 'evt_adesao_criada').status_code == 200
     assert evento(ctx, 'invoice.paid', primeira, 'evt_adesao_paga').status_code == 200
@@ -275,17 +276,17 @@ def test_ciclo_completo_adesao_uso_renovacao_pagamento(e2e, monkeypatch):
     assert conta(e2e).exposicao == preco_c + preco_v
     voz.status = 200
 
-    # Painel: previsão = mensalidade + consumo concluído.
+    # Painel: previsão = só o consumo concluído (sem mensalidade).
     consumo = centavos(preco_c + preco_v)
     c = e2e.client.get('/billing/consumo-ia', headers=e2e.user).json()
-    assert c['consumo_brl'] == consumo / 100 and c['previsao_brl'] == pytest.approx(69.90 + consumo / 100)
+    assert c['consumo_brl'] == consumo / 100 and c['previsao_brl'] == pytest.approx(consumo / 100) and 'mensalidade_brl' not in c
     assert c['medicao_ativa'] is True and c['aviso'] is None
     assert len(e2e.client.get('/billing/extrato', headers=e2e.user).json()) == 4
 
     # Renovação: rascunho do Stripe recebe o consumo do período encerrado, uma linha por modelo.
     renovacao = {'id': 'in_renov', 'customer': 'cus_e2e', 'status': 'draft', 'billing_reason': 'subscription_cycle',
                  'parent': {'subscription_details': {'subscription': 'sub_e2e'}},
-                 'period_start': inicio, 'period_end': agora + 60, 'total': 6990 + consumo}
+                 'period_start': inicio, 'period_end': agora + 60, 'total': consumo}
     e2e.stripe.v1.invoices.retrieve.return_value = renovacao
     e2e.stripe.v1.invoices.line_items.list.return_value.auto_paging_iter.return_value = iter([])
     assert evento(e2e, 'invoice.created', renovacao, 'evt_renov_criada').status_code == 200
@@ -406,7 +407,7 @@ def test_fechamento_absorve_operacao_abandonada_em_vez_de_travar_fatura(e2e):
         recente = autorizar(db, e2e.ids.account, 'llm', 'claude-opus-5', {'entrada': 1000, 'saida': 100})
     renovacao = {'id': 'in_renov', 'customer': 'cus_e2e', 'status': 'draft', 'billing_reason': 'subscription_cycle',
                  'parent': {'subscription_details': {'subscription': 'sub_e2e'}},
-                 'period_start': agora - 7200, 'period_end': agora + 60, 'total': 6990}
+                 'period_start': agora - 7200, 'period_end': agora + 60, 'total': 0}
     e2e.stripe.v1.invoices.retrieve.return_value = renovacao
     e2e.stripe.v1.invoices.line_items.list.return_value.auto_paging_iter.return_value = iter([])
     # Operação recente ainda pode terminar: fatura fica em rascunho e o Stripe reentrega.
@@ -506,6 +507,8 @@ def test_cancelamento_fatura_so_consumo_restante_sem_mensalidade_futura(e2e, mon
 
 def test_admin_lista_modelos_em_uso_sem_tarifa(e2e, monkeypatch):
     monkeypatch.setattr(settings, 'vinheta_trilha_ia_habilitada', True)
+    # Independe do .env: o teste publica a tarifa do Opus, não a do modelo padrão do plano (Sonnet 5.5).
+    monkeypatch.setattr(settings, 'llm_model', 'claude-opus-5')
     pendentes = lambda: {(p['tipo'], p['modelo']) for p in  # noqa: E731
                          e2e.client.get('/billing/admin/tarifas/pendentes', headers=e2e.root).json()['pendentes']}
     assert e2e.client.get('/billing/admin/tarifas/pendentes', headers=e2e.user).status_code == 401
@@ -556,7 +559,7 @@ def test_catalogo_de_combinacoes_so_com_tarifas_e_preco_por_hora(e2e, monkeypatc
                 + calcular(TARIFA_CLASSIFICACAO, {'entrada': 69 * 500, 'saida': 69 * 32})[1]
                 + calcular(TARIFA_VOZ, {'caracteres': 5087})[1])
     assert premium['preco_hora_brl'] == pytest.approx(esperado / 1_000_000, abs=1e-4)
-    assert catalogo['minutos_fala_por_hora'] == 6.5 and catalogo['mensalidade_brl'] == 69.9
+    assert catalogo['minutos_fala_por_hora'] == 6.5 and 'mensalidade_brl' not in catalogo
     # Quanto mais fala o tipo de programa tem, mais caro: enxuto < popular < musical com locutor < variedades.
     por_perfil = {p['id']: p for p in premium['por_perfil']}
     assert [p['id'] for p in premium['por_perfil']] == ['musical_enxuto', 'popular', 'musical_curado', 'variedades']

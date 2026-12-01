@@ -23,7 +23,7 @@ const criado = {
 beforeEach(() => {
   api.mockReset();
   api.mockImplementation((path: string) => {
-    if (path === "/billing/combinacoes") return Promise.resolve({ combinacoes: [premium, agil], mensalidade_brl: 69.9, minutos_fala_por_hora: 6, premissas: "" });
+    if (path === "/billing/combinacoes") return Promise.resolve({ combinacoes: [premium, agil], minutos_fala_por_hora: 6, premissas: "" });
     if (path === "/config/radialistas/gerar-ia") return Promise.resolve(criado);
     if (path === "/config/radio") return Promise.resolve({ tipo_radio: "" });
     return Promise.resolve([]);

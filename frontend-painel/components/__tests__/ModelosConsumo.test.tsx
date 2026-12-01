@@ -13,7 +13,7 @@ const plano = {
     { id: "variedades", nome: "Variedades", descricao: "", minutos_fala_por_hora: 18, preco_hora_brl: 13 },
   ],
 };
-const catalogo = { mensalidade_brl: 69.9, minutos_fala_por_hora: 8, premissas: "",
+const catalogo = { minutos_fala_por_hora: 8, premissas: "",
   padrao: { texto: "claude-sonnet-5-5", voz: "eleven_v4" }, combinacoes: [plano] };
 const programa = (id: number, nome: string) =>
   ({ id, nome, radio_config_id: 1, horario_inicio: "06:00:00", horario_fim: "09:00:00", dias_semana: [], data_especifica: null });

@@ -45,7 +45,7 @@ describe("/onboarding/assinatura", () => {
     expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("Assinatura");
     // sem menu do painel: a saída é assinar ou sair da conta
     expect(screen.queryByRole("link", { name: "Voltar ao painel" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Assinar e continuar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar cartão e continuar" }));
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/onboarding"));
   });
 
@@ -54,7 +54,7 @@ describe("/onboarding/assinatura", () => {
     window.history.replaceState(null, "", "/onboarding/assinatura?payment_intent=pi_1&redirect_status=succeeded");
     render(<OnboardingAssinaturaPage />);
     expect(await screen.findByText("A confirmação do pagamento ainda não chegou.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Assinar e continuar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar cartão e continuar" })).not.toBeInTheDocument();
     expect(window.location.search).toBe("");
   });
 
@@ -62,7 +62,7 @@ describe("/onboarding/assinatura", () => {
     window.history.replaceState(null, "", "/onboarding/assinatura?redirect_status=failed");
     render(<OnboardingAssinaturaPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("O banco não aprovou o pagamento");
-    expect(screen.getByRole("button", { name: "Assinar e continuar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar cartão e continuar" })).toBeInTheDocument();
   });
 
   it("cancelada: reativa e pode voltar ao painel", async () => {
@@ -78,7 +78,7 @@ describe("/onboarding/assinatura", () => {
     mocks.conta = { role: "membro", plano_status: "trial" };
     render(<OnboardingAssinaturaPage />);
     expect(await screen.findByText(/Peça a quem administra a conta/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Assinar e continuar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar cartão e continuar" })).not.toBeInTheDocument();
   });
 
   it("já assinada: vai para o próximo passo do onboarding", async () => {
@@ -92,7 +92,7 @@ describe("/onboarding/assinatura", () => {
     window.history.replaceState(null, "", "/onboarding/assinatura?dados=incompletos");
     render(<OnboardingAssinaturaPage />);
     expect(await screen.findByText(/o nome da rádio pode não ter sido salvo/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Assinar e continuar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar cartão e continuar" }));
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/dashboard?onboarding=incompleto"));
     expect(mocks.replace).not.toHaveBeenCalledWith("/onboarding");
   });

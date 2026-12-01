@@ -69,7 +69,6 @@ window.LOCUFY_CONFIG = {{ appUrl: 'https://app.locufybr.com', whatsappNumber: '5
 // de prompt (pior caso). Ver docs/analises/2026-12-01-custo-por-tipo-de-programa.md.
 // porMensagem: resposta de WhatsApp (1.500/150 tokens + 3 classificações), estimativa ainda não medida em produção.
 window.LOCUFY_PRECOS = {{
-  mensalidade: 69.9,
   plano: {{ nome: 'Locufy', texto: 'Claude Sonnet 5.5', voz: 'ElevenLabs v4' }},
   porMensagem: {moeda_js(p['por_mensagem'])},
   perfis: [

@@ -309,14 +309,13 @@ export default function AjudaPage() {
               <H2 id="assinatura">Assinatura e consumo</H2>
               <p>
                 Só administradores acessam esta tela (<em>Conta → Assinatura</em>). A Locufy tem um
-                plano só, o <strong className="text-fg">Locufy Flex</strong>: R$ 69,90 por mês de acesso
-                mais o uso de IA, pago com cartão via Stripe.
+                plano só, o <strong className="text-fg">Locufy Flex</strong>, sem mensalidade: você paga
+                apenas o uso de IA, no cartão via Stripe.
               </p>
               <ul className="list-disc pl-5 mt-2 space-y-1">
                 <li>
-                  A primeira mensalidade é cobrada na adesão. Em cada renovação, a fatura traz a
-                  mensalidade do próximo período mais o uso de IA do período encerrado. Sem uso, só a
-                  mensalidade.
+                  O cartão é cadastrado na adesão e nada é cobrado nesse momento. A cada ciclo, a fatura
+                  traz o uso de IA do período encerrado. Sem uso, a fatura é de R$ 0,00.
                 </li>
                 <li>WhatsApp completo, sem franquia nem pacotes de mensagens, e sem cobrança por radialista.</li>
                 <li>

@@ -15,7 +15,7 @@ type Etapa = "pagamento" | "confirmando" | "pendente";
 export default function AtivarAssinatura({
   onAtivada,
   confirmando = false,
-  rotuloBotao = "Assinar e continuar",
+  rotuloBotao = "Salvar cartão e continuar",
 }: {
   onAtivada: () => void;
   confirmando?: boolean;

@@ -25,7 +25,11 @@ function resolverVariaveisDoTema() {
   };
 }
 
-function Formulario({ onSuccess, returnUrl, rotuloBotao }: { onSuccess: () => void; returnUrl?: string; rotuloBotao: string }) {
+// 'setup' = o Locufy Flex não tem mensalidade: a adesão só guarda o cartão (SetupIntent, nada é cobrado).
+// 'payment' = PaymentIntent de uma fatura com valor.
+type TipoSegredo = "setup" | "payment";
+
+function Formulario({ onSuccess, returnUrl, rotuloBotao, tipo }: { onSuccess: () => void; returnUrl?: string; rotuloBotao: string; tipo: TipoSegredo }) {
   const stripe = useStripe();
   const elements = useElements();
   const [enviando, setEnviando] = useState(false);
@@ -37,18 +41,20 @@ function Formulario({ onSuccess, returnUrl, rotuloBotao }: { onSuccess: () => vo
     setEnviando(true);
     setErro("");
 
-    const { error, paymentIntent } = await stripe.confirmPayment({
+    const opcoes = {
       elements,
       confirmParams: { return_url: returnUrl ? new URL(returnUrl, window.location.origin).href : window.location.href },
-      redirect: "if_required",
-    });
+      redirect: "if_required" as const,
+    };
+    const { error, ...resto } = tipo === "setup" ? await stripe.confirmSetup(opcoes) : await stripe.confirmPayment(opcoes);
+    const intent = "setupIntent" in resto ? resto.setupIntent : "paymentIntent" in resto ? resto.paymentIntent : undefined;
 
     if (error) {
-      setErro(error.message || "Erro ao processar pagamento");
+      setErro(error.message || (tipo === "setup" ? "Erro ao salvar o cartão" : "Erro ao processar pagamento"));
       setEnviando(false);
       return;
     }
-    if (paymentIntent && (paymentIntent.status === "succeeded" || paymentIntent.status === "processing")) {
+    if (intent && (intent.status === "succeeded" || intent.status === "processing")) {
       onSuccess();
     } else {
       setEnviando(false);
@@ -78,8 +84,8 @@ function Formulario({ onSuccess, returnUrl, rotuloBotao }: { onSuccess: () => vo
 
 type CheckoutPagamentoProps = {
   onSuccess: () => void;
-  // Endpoint de billing que cria a assinatura/payment intent e devolve { client_secret }
-  // (ex.: /billing/checkout).
+  // Endpoint de billing que cria a assinatura e devolve { client_secret, tipo } (ex.: /billing/checkout);
+  // client_secret nulo = cartão salvo já está na assinatura, nada a confirmar no navegador.
   // O mesmo endpoint aceita "usar_cartao_salvo" pra reusar o ultimo cartao sem PaymentElement.
   endpoint: string;
   body?: Record<string, unknown>;
@@ -111,11 +117,12 @@ export default function CheckoutModal({ open, onClose, titulo = "Pagamento", ...
 }
 
 /** O mesmo checkout do modal, dentro da pagina (passo de assinatura do cadastro e do onboarding). */
-export function CheckoutPagamento({ onSuccess, endpoint, body, resumo, returnUrl, rotuloBotao = "Confirmar pagamento" }: CheckoutPagamentoProps) {
+export function CheckoutPagamento({ onSuccess, endpoint, body, resumo, returnUrl, rotuloBotao = "Salvar cartão" }: CheckoutPagamentoProps) {
   // undefined == ainda checando se tem cartao salvo pra oferecer reuso.
   const [cartaoSalvo, setCartaoSalvo] = useState<Cartao | null | undefined>(undefined);
   const [modo, setModo] = useState<"salvo" | "novo">("novo");
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [tipoSegredo, setTipoSegredo] = useState<TipoSegredo>("setup");
   const [processandoSalvo, setProcessandoSalvo] = useState(false);
   const [erro, setErro] = useState("");
   // "Tentar de novo" depois de falhar ao iniciar o pagamento (dentro da página não há modal para
@@ -144,8 +151,16 @@ export function CheckoutPagamento({ onSuccess, endpoint, body, resumo, returnUrl
     setClientSecret(null);
 
     if (modo === "novo") {
-      apiFetch<{ client_secret: string }>(endpoint, { method: "POST", body: JSON.stringify(body ?? {}) })
-        .then((r) => setClientSecret(r.client_secret))
+      apiFetch<{ client_secret: string | null; tipo?: TipoSegredo | null }>(endpoint, { method: "POST", body: JSON.stringify(body ?? {}) })
+        .then((r) => {
+          if (!r.client_secret) {
+            // Assinatura já tem cartão (ex.: reativação): não há o que preencher.
+            onSuccess();
+            return;
+          }
+          setTipoSegredo(r.tipo === "payment" ? "payment" : "setup");
+          setClientSecret(r.client_secret);
+        })
         .catch((err) => setErro(err instanceof ApiError ? err.message : "Erro ao iniciar pagamento"));
       return;
     }
@@ -154,10 +169,15 @@ export function CheckoutPagamento({ onSuccess, endpoint, body, resumo, returnUrl
     setProcessandoSalvo(true);
     (async () => {
       try {
-        const { client_secret } = await apiFetch<{ client_secret: string }>(endpoint, {
+        const { client_secret } = await apiFetch<{ client_secret: string | null }>(endpoint, {
           method: "POST",
           body: JSON.stringify({ ...(body ?? {}), usar_cartao_salvo: true }),
         });
+        // Sem mensalidade, o cartão salvo vai direto para a assinatura: nada a confirmar.
+        if (!client_secret) {
+          if (!cancelado) onSuccess();
+          return;
+        }
         const stripe = await stripePromise;
         if (!stripe || cancelado) return;
 
@@ -256,7 +276,7 @@ export function CheckoutPagamento({ onSuccess, endpoint, body, resumo, returnUrl
           )}
           {clientSecret && options && (
             <Elements key={tema} stripe={stripePromise} options={options}>
-              <Formulario onSuccess={onSuccess} returnUrl={returnUrl} rotuloBotao={rotuloBotao} />
+              <Formulario onSuccess={onSuccess} returnUrl={returnUrl} rotuloBotao={rotuloBotao} tipo={tipoSegredo} />
             </Elements>
           )}
         </>

@@ -116,7 +116,7 @@ export default function OnboardingAssinaturaPage() {
         <div className="max-w-lg">
           <AtivarAssinatura
             confirmando={retorno.confirmando}
-            rotuloBotao={cadastro ? "Assinar e continuar" : "Reativar assinatura"}
+            rotuloBotao={cadastro ? "Salvar cartão e continuar" : "Reativar assinatura"}
             onAtivada={() => router.replace(destino)}
           />
         </div>

@@ -114,10 +114,10 @@ membro (opera dia a dia, sem acesso a billing/equipe). Remover alguém desativa 
 apagar o histórico.
 
 # Plano e cobrança (tela Assinatura, só admin)
-Plano único, Locufy Flex: R$ 69,90 por mês de acesso mais o uso de IA, cobrança no cartão via
-Stripe. Primeira mensalidade na adesão; na renovação, a fatura traz a mensalidade do próximo
-período mais o uso de IA do período encerrado. Sem uso, só a mensalidade. WhatsApp completo,
-sem franquia nem pacotes de mensagens, e sem cobrança por radialista.
+Plano único, Locufy Flex: sem mensalidade, a conta paga só o uso de IA, cobrado no cartão via
+Stripe no fim de cada ciclo. O cartão é cadastrado na adesão e nada é cobrado nesse momento. Sem
+uso no ciclo, a fatura é de R$ 0,00. WhatsApp completo, sem franquia nem pacotes de mensagens,
+e sem cobrança por radialista.
 O uso é medido por geração (texto, voz, transcrição de áudio, trilha de vinheta) e o preço
 depende do tipo de programa: quanto mais fala (programa de conversa), maior o uso. O Locufy usa
 um único locutor (texto e voz) em todos os programas, sem escolha de modelo. Em "Locução em uso"

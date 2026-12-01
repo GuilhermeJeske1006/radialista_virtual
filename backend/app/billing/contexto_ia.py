@@ -19,7 +19,7 @@ class ContaIA:
     programa_id: int | None = None
     modelo_texto: str | None = None
     modelo_voz: str | None = None
-    # Assistente de suporte é custo da operação coberta pela mensalidade: sem
+    # Assistente de suporte é custo da operação, absorvido pela Locufy: sem
     # cobrança nem bloqueio (conta inadimplente precisa perguntar como regularizar).
     faturavel: bool = True
     etapa: list[int] = field(default_factory=lambda: [0])

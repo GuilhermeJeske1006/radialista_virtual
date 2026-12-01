@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "../../lib/api";
 import { RADIALISTA_VAZIO, Radialista } from "../../lib/types";
-import { PRECO_MENSAL_FLEX, formatarReais } from "../../lib/planos";
 import { LocufyLogo, LocufySpin } from "../../components/LocufyLogo";
 import EtapasCadastro from "../../components/EtapasCadastro";
 import ThemeToggle from "../../components/ThemeToggle";
@@ -256,7 +255,7 @@ export default function RegisterPage() {
           </div>}
           {passo === 2 && <div className="mt-6 max-w-lg rounded-xl border border-border-strong bg-bg p-4 text-sm">
             <p className="font-semibold text-fg">Próximo passo: assinatura</p>
-            <p className="mt-1 text-fg/80">Para concluir o cadastro, você ativa o Locufy Flex: <span className="font-semibold text-fg tabular-nums">R$ {formatarReais(PRECO_MENSAL_FLEX)}/mês</span> + uso de IA cobrado no fim do ciclo, com limite financeiro definido por você.</p>
+            <p className="mt-1 text-fg/80">Para concluir o cadastro, você cadastra o cartão do Locufy Flex. <span className="font-semibold text-fg">Sem mensalidade:</span> você paga só o uso de IA, cobrado no fim do ciclo, com limite financeiro definido por você. Nada é cobrado agora.</p>
           </div>}
           <p role="alert" className={erro ? "mt-5 text-sm text-laranja" : "sr-only"}>{erro}</p>
           <div className="flex justify-between gap-3 mt-8">

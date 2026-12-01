@@ -10,8 +10,8 @@ export type Plano = {
 };
 
 export const PLANOS: Plano[] = [{
-  id: "flex", nome: "Locufy Flex", preco: 69.90, agentes: 100, mensagens: 0,
-  radialistasPorPrograma: 10, descricao: "Mensalidade de acesso + processamento utilizado, cobrado no fim do ciclo.",
+  id: "flex", nome: "Locufy Flex", preco: 0, agentes: 100, mensagens: 0,
+  radialistasPorPrograma: 10, descricao: "Sem mensalidade: você paga só o uso de IA, cobrado no fim do ciclo.",
 }];
 
 // Espelha LimitesPlano.radialistas_por_programa em backend/app/planos.py -- so usado pra
@@ -19,9 +19,6 @@ export const PLANOS: Plano[] = [{
 export function limiteRadialistasPorPrograma(planoId: string | null | undefined): number {
   return PLANOS.find((p) => p.id === planoId)?.radialistasPorPrograma ?? 10;
 }
-
-// Mensalidade do Locufy Flex (espelha PRECO_POR_PLANO em backend/app/planos.py).
-export const PRECO_MENSAL_FLEX = PLANOS[0].preco;
 
 // Espelha LimitesPlano.clonagem_voz em backend/app/planos.py -- so usado pra decidir se
 // mostra o recurso na UI; o backend e' quem de fato bloqueia (402) se tentar sem o plano.

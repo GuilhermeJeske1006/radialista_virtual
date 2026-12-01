@@ -11,7 +11,7 @@ def stripe_api(monkeypatch):
     c = MagicMock()
     monkeypatch.setattr(sc, 'cliente', lambda: c)
     monkeypatch.setattr(settings, 'stripe_price_id_flex', 'price_flex')
-    c.v1.prices.retrieve.return_value = SimpleNamespace(currency='brl',unit_amount=6990,
+    c.v1.prices.retrieve.return_value = SimpleNamespace(currency='brl',unit_amount=0,
         recurring=SimpleNamespace(interval='month',interval_count=1))
     c.v1.customers.create.return_value = SimpleNamespace(id='cus_new')
     c.v1.subscriptions.create.return_value = SimpleNamespace(id='sub_new')
@@ -25,7 +25,7 @@ def test_customer_idempotente(db_session, account, stripe_api):
     assert stripe_api.v1.customers.create.call_args.kwargs['options']['idempotency_key'] == f'customer:{account.id}'
 
 
-def test_checkout_primeira_mensalidade(db_session, account, stripe_api):
+def test_checkout_adesao_sem_mensalidade(db_session, account, stripe_api):
     sub = sc.criar_sessao_checkout(account, 'flex', db_session)
     assert account.stripe_subscription_id == sub.id
     params = stripe_api.v1.subscriptions.create.call_args.args[0]
@@ -34,7 +34,7 @@ def test_checkout_primeira_mensalidade(db_session, account, stripe_api):
     assert params['metadata']['plano'] == 'flex'
     assert params['payment_behavior'] == 'default_incomplete'
     assert 'payment_method_types' not in params['payment_settings']
-    assert params['expand'] == ['latest_invoice.confirmation_secret']
+    assert params['expand'] == ['latest_invoice.confirmation_secret', 'pending_setup_intent']
 
 
 def test_checkout_reusa_assinatura_incompleta(db_session, account, stripe_api):
@@ -44,7 +44,7 @@ def test_checkout_reusa_assinatura_incompleta(db_session, account, stripe_api):
     stripe_api.v1.subscriptions.create.assert_not_called()
 
 
-@pytest.mark.parametrize('amount,currency', [(699,'brl'),(6990,'usd')])
+@pytest.mark.parametrize('amount,currency', [(6990,'brl'),(699,'brl'),(0,'usd')])
 def test_preco_configurado_incorreto_bloqueia(db_session, account, stripe_api, amount,currency):
     stripe_api.v1.prices.retrieve.return_value.unit_amount = amount
     stripe_api.v1.prices.retrieve.return_value.currency = currency
@@ -74,3 +74,10 @@ def test_cartao_salvo_e_portal(db_session, account, stripe_api):
     assert sc.obter_cartao_mais_recente(account)['final'] == '4242'
     sc.criar_portal_sessao(account)
     assert stripe_api.v1.billing_portal.sessions.create.call_args.args[0]['customer'] == account.stripe_customer_id
+
+
+def test_segredo_de_confirmacao_prefere_setup_intent():
+    sub = {'pending_setup_intent': {'client_secret': 'seti_secret'}, 'latest_invoice': {'confirmation_secret': {'client_secret': 'pi_secret'}}}
+    assert sc.segredo_de_confirmacao(sub) == ('seti_secret', 'setup')
+    assert sc.segredo_de_confirmacao({'latest_invoice': {'confirmation_secret': {'client_secret': 'pi_secret'}}}) == ('pi_secret', 'payment')
+    assert sc.segredo_de_confirmacao(SimpleNamespace(id='sub_1', pending_setup_intent=None, latest_invoice={'confirmation_secret': None})) == (None, None)

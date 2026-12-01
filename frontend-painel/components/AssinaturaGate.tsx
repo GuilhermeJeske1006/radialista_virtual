@@ -7,7 +7,6 @@ import Modal from "./Modal";
 import { apiFetch } from "../lib/api";
 import { precisaAssinar } from "../lib/assinatura";
 import { recarregarConta, useConta } from "../lib/useConta";
-import { PRECO_MENSAL_FLEX, formatarReais } from "../lib/planos";
 
 /** Depois do pagamento, espera a conta virar "ativo". /billing/confirmar consulta o Stripe direto,
  * sem depender do webhook chegar; devolve false se ainda não confirmou ao fim das tentativas. */
@@ -28,8 +27,8 @@ export function ResumoFlex() {
     <div className="mb-4 rounded-xl border border-border-strong bg-bg p-4 text-sm">
       <p className="font-semibold text-fg">Locufy Flex</p>
       <p className="mt-1 text-fg/80">
-        <span className="font-semibold text-fg tabular-nums">R$ {formatarReais(PRECO_MENSAL_FLEX)}/mês</span> + uso de IA
-        cobrado no fim do ciclo.
+        <span className="font-semibold text-fg">Sem mensalidade:</span> você paga só o uso de IA, cobrado no cartão no fim
+        do ciclo. Hoje nada é cobrado: o cartão só fica cadastrado.
       </p>
       <p className="mt-1 text-fg/65">
         Você define um limite financeiro mensal em Assinatura; ao atingir, novas gerações pausam. Reproduzir áudio

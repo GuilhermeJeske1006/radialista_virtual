@@ -66,8 +66,8 @@ if (calc && precos?.perfis?.length) {
     const horasMes = numero(calc.elements.horas, 1, 24) * numero(calc.elements.dias, 1, 7) * 30 / 7;
     const locucao = perfil.porHora * horasMes;
     const whatsapp = precos.porMensagem * numero(calc.elements.mensagens, 0, 100000);
-    total.textContent = `≈ ${reais(precos.mensalidade + locucao + whatsapp)}`;
-    detalhe.textContent = `Mensalidade ${reais(precos.mensalidade)} + locução ≈ ${reais(locucao)} (${Math.round(horasMes)} h no mês) + WhatsApp ≈ ${reais(whatsapp)}`;
+    total.textContent = `≈ ${reais(locucao + whatsapp)}`;
+    detalhe.textContent = `Locução ≈ ${reais(locucao)} (${Math.round(horasMes)} h no mês) + WhatsApp ≈ ${reais(whatsapp)}. Sem mensalidade.`;
   }
   calc.addEventListener('input', atualizar);
   calc.addEventListener('submit', event => event.preventDefault());

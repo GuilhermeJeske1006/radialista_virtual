@@ -162,7 +162,7 @@ export default function LocutorOnboardingPage() {
                 </dd>
                 <dd className="text-sm text-fg">
                   Uso estimado deste programa: ≈ {reais(consumoMensalEstimado(criado.combinacao, criado.programa))}/mês
-                  ({reais(criado.combinacao.preco_hora_brl)} por hora de programa), além da mensalidade.
+                  ({reais(criado.combinacao.preco_hora_brl)} por hora de programa), cobrado só pelo uso, sem mensalidade.
                 </dd>
               </div>
             )}

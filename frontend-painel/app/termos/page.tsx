@@ -43,8 +43,8 @@ export default function TermosPage() {
           <section>
             <h2 className="font-display text-lg font-semibold text-fg mb-2">2. O Serviço</h2>
             <p>
-              A Locufy é um serviço pago, contratado pelo plano Locufy Flex (mensalidade fixa mais
-              cobrança pelo uso de inteligência artificial, conforme a Seção 12), com valores e
+              A Locufy é um serviço pago, contratado pelo plano Locufy Flex (sem mensalidade, com
+              cobrança apenas pelo uso de inteligência artificial, conforme a Seção 12), com valores e
               condições apresentados antes do pagamento, que gera, a partir de uma descrição fornecida
               pela rádio, a configuração de um ou mais radialistas virtuais e de sua programação
               (roteiros, locução em áudio por síntese de voz, vinhetas e, quando ativado, atendimento
@@ -170,13 +170,12 @@ export default function TermosPage() {
           <section>
             <h2 className="font-display text-lg font-semibold text-fg mb-2">12. Plano, cobrança e cancelamento</h2>
             <p>
-              A Locufy é contratada pelo plano Locufy Flex, cobrado via Stripe em duas partes: (i)
-              mensalidade fixa, paga antecipadamente — a primeira na adesão e as seguintes a cada
-              renovação; e (ii) uso de inteligência artificial (geração de texto, síntese de voz,
-              transcrição de áudio e geração de trilhas), medido por operação e cobrado na fatura de
-              renovação seguinte ao período em que ocorreu. Sem uso no período, é cobrada apenas a
-              mensalidade. O valor da mensalidade é exibido na tela de Assinatura antes da
-              contratação. Não há franquia de mensagens nem cobrança por radialista.
+              A Locufy é contratada pelo plano Locufy Flex, cobrado via Stripe somente pelo uso
+              de inteligência artificial (geração de texto, síntese de voz, transcrição de áudio e
+              geração de trilhas), medido por operação e cobrado na fatura do ciclo seguinte ao
+              período em que ocorreu. Não há mensalidade: na adesão você cadastra um cartão e nada é
+              cobrado nesse momento; sem uso no período, a fatura é de R$ 0,00. Não há franquia de
+              mensagens nem cobrança por radialista.
             </p>
             <p className="mt-2">
               Cada uso é cobrado pela tarifa em reais vigente no momento da operação para o modelo
@@ -201,10 +200,8 @@ export default function TermosPage() {
             <p className="mt-2">
               Se o pagamento de uma fatura não for concluído, a conta fica inadimplente e o uso de IA
               pode ser suspenso até a regularização. Você pode cancelar a assinatura a qualquer
-              momento pelo portal de pagamento; o acesso continua até o fim do período de mensalidade
-              já pago, sem reembolso proporcional salvo disposição legal em contrário. No
-              cancelamento, é emitida uma fatura final apenas com o uso de IA ainda não cobrado, sem
-              nova mensalidade.
+              momento pelo portal de pagamento. No cancelamento, é emitida uma fatura final apenas com
+              o uso de IA ainda não cobrado.
             </p>
           </section>
 
@@ -246,7 +243,7 @@ export default function TermosPage() {
               Na máxima extensão permitida por lei, a Locufy não será responsável por danos
               indiretos, incidentais ou consequenciais. Nossa responsabilidade total por qualquer
               reclamação relacionada ao serviço fica limitada ao total pago por você à Locufy
-              (mensalidades e uso de IA) nos 12 meses anteriores ao fato gerador. Em jurisdições que não permitem essa limitação, ela se
+              (uso de IA) nos 12 meses anteriores ao fato gerador. Em jurisdições que não permitem essa limitação, ela se
               aplica na maior extensão permitida por lei.
             </p>
           </section>

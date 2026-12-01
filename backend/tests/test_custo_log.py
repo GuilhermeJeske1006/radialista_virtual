@@ -20,10 +20,10 @@ def test_le_llm_e_voz_e_soma_por_modelo():
 
 
 def test_margem_bate_com_a_simulacao_do_plano():
-    # docs/simulacao-plano-consumo.md: sobra = 10,91 + 0,65 C e cliente paga 69,90 + 2C
+    # Sem mensalidade: cliente paga só 2C; sobra = 0,9 × 2C − 1,15 C − 52 = 0,65 C − 52
     m = custo_log.margem(1.0, 100)  # C = 100
-    assert round(m["receita"], 2) == 269.90
-    assert round(m["sobra"], 2) == round(10.91 + 0.65 * 100, 2)
+    assert round(m["receita"], 2) == 200.0
+    assert round(m["sobra"], 2) == round(0.65 * 100 - 52, 2)
 
 
 def test_saida_resume_custo_por_hora(capsys):

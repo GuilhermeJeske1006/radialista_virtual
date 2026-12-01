@@ -139,7 +139,7 @@ export default function PrivacidadePage() {
                   </tr>
                   <tr className="border-b border-border">
                     <td className="py-2 pr-4">Stripe</td>
-                    <td className="py-2">Processamento de pagamento e cobrança da mensalidade e do uso de IA</td>
+                    <td className="py-2">Processamento de pagamento e cobrança do uso de IA e guarda do cartão</td>
                   </tr>
                   <tr className="border-b border-border">
                     <td className="py-2 pr-4">YouTube (Google)</td>

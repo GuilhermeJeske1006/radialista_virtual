@@ -25,7 +25,8 @@ def limites_do_plano(plano: str) -> LimitesPlano:
     return PLANOS[PLANO_PADRAO]
 
 
-PRECO_POR_PLANO = {"flex": 69.90}
+# Sem mensalidade desde 01/12/2026: o plano só cobra o uso de IA (MRR de assinatura é sempre zero).
+PRECO_POR_PLANO = {"flex": 0.0}
 # Compatibilidade de relatórios históricos; não existem ofertas adicionais.
 PRECO_AGENTE_ADICIONAL = 0
 PRECO_EXCEDENTE_1000_MSG = 0

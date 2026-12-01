@@ -1,3 +1,8 @@
+> **ATUALIZAÇÃO 01/12/2026 — mensalidade removida.** O Locufy Flex deixou de ter mensalidade de R$ 69,90: o cliente paga só o
+> uso de IA. A assinatura Stripe continua existindo, agora com Price recorrente de **BRL 0,00**, só para guardar o cartão e
+> fechar o ciclo em que o uso entra como invoice items. Esta simulação é do desenho original (com mensalidade);
+> sem ela a margem fixa some e a sobra passa a depender só do uso (sobra = 0,65 × custo − R$ 52). Ver `docs/analises/2026-12-01-sem-mensalidade.md`.
+
 # Simulação: R$ 69,90/mês + consumo com acréscimo de 100%
 
 Simulação em 24/09/2026. Não altera planos, cobrança ou seleção de modelos no produto. Tarifas são as premissas locais, não uma nova validação de preços dos provedores. Não mede lucro líquido contábil.

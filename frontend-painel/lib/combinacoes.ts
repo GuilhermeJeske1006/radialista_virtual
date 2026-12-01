@@ -47,7 +47,6 @@ export type CatalogoCombinacoes = {
   modelos?: Record<string, ModeloIA>;
   // Modelos usados por programa (ou WhatsApp) sem escolha gravada.
   padrao?: { texto: string; voz: string };
-  mensalidade_brl: number;
   minutos_fala_por_hora: number;
   horas_mes_referencia?: number;
   premissas: string;

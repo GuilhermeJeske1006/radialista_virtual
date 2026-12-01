@@ -5,7 +5,6 @@ import CheckoutModal from "./CheckoutModal";
 import { ResumoFlex } from "./AssinaturaGate";
 import { precisaAssinar } from "../lib/assinatura";
 import { recarregarConta, useConta } from "../lib/useConta";
-import { PRECO_MENSAL_FLEX, formatarReais } from "../lib/planos";
 
 /** Assinatura cancelada: diz o que falta para gerar com IA e ir ao ar, com o checkout a um clique.
  * Conta que nunca pagou nem chega aqui -- o AppShell manda para /onboarding/assinatura. */
@@ -22,8 +21,8 @@ export default function AssinaturaPendenteAviso() {
           {cancelada ? "Sua assinatura foi cancelada." : "Falta ativar a assinatura."}
         </p>
         <p className="mt-0.5 text-sm text-fg/80">
-          Para gerar com IA e colocar a rádio no ar, ative o Locufy Flex: R$ {formatarReais(PRECO_MENSAL_FLEX)}/mês + uso,
-          com limite financeiro definido por você.
+          Para gerar com IA e colocar a rádio no ar, cadastre o cartão do Locufy Flex: sem mensalidade, você paga só o uso
+          de IA, com limite financeiro definido por você.
         </p>
       </div>
       <button

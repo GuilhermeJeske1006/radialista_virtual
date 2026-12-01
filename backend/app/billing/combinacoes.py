@@ -289,7 +289,7 @@ def catalogo(db):
     return {"combinacoes": itens, "modelos": {m: MODELOS[m] for m in usados if m in MODELOS},
             # Modelos usados quando o programa (ou o WhatsApp) não tem escolha gravada.
             "padrao": {"texto": settings.llm_model, "voz": settings.elevenlabs_model},
-            "mensalidade_brl": 69.90, "minutos_fala_por_hora": MINUTOS_FALA_POR_HORA,
+            "minutos_fala_por_hora": MINUTOS_FALA_POR_HORA,
             "horas_mes_referencia": HORAS_MES_REFERENCIA, "premissas": PREMISSAS}
 
 

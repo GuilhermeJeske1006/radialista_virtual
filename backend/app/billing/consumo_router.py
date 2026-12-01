@@ -21,12 +21,11 @@ def consumo_ia(account=Depends(get_current_account), db=Depends(get_db)):
     reservado = sum(u.reservado for u in usos if u.estado == 'reservado')
     # Conta ainda sem uso recebe o limite padrão na primeira autorização.
     limite, exposicao = (conta.limite, conta.exposicao) if conta else (int(settings.ia_limite_padrao_brl * 1000000), 0)
-    mensalidade = 0 if account.plano_status == 'cancelado' else 69.9
-    return {'mensalidade_brl': mensalidade, 'consumo_brl': centavos(realizado) / 100,
+    return {'consumo_brl': centavos(realizado) / 100,
         'ciclo_inicio': conta.ciclo_inicio if conta else None, 'ciclo_fim': conta.ciclo_fim if conta else None,
         'reservado_brl': reservado / 1000000, 'comprometido_brl': exposicao / 1000000,
         'orcamento_brl': limite / 1000000, 'disponivel_brl': max(0, limite - exposicao) / 1000000,
-        'previsao_brl': mensalidade + centavos(realizado) / 100, 'estimativa': True,
+        'previsao_brl': centavos(realizado) / 100, 'estimativa': True,
         'medicao_ativa': settings.ia_medicao_habilitada, 'bloqueio_ativo': settings.ia_orcamento_bloquear,
         'aviso': 'esgotado' if exposicao >= limite else '90_porcento' if exposicao >= limite * .9 else None,
         'regra_cambio': 'Câmbio congelado por vigência da tarifa; não é repasse exato da fatura do provedor.'}
