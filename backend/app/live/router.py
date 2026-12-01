@@ -1738,8 +1738,31 @@ def _selecionar_musica_para_bloco(
 _MAX_TENTATIVAS_FALLBACK_CURADO = 6
 
 
+_JANELA_ROTACAO_MIN = 8
+
+
+def _ultimas_execucoes_da_radio(db: Session, radio_config_id: int, dias: int) -> dict:
+    """Último instante em que cada obra tocou em QUALQUER programa da rádio nos últimos `dias` (chave: título
+    normalizado). Alimenta a rotação cíclica do repertório curado (ver musical_curado.ordenar_por_rotacao)."""
+    limiar = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=dias)
+    linhas = (
+        db.query(MusicaHistorico.titulo, func.max(MusicaHistorico.criado_em))
+        .join(Programa, Programa.id == MusicaHistorico.programa_id)
+        .filter(Programa.radio_config_id == radio_config_id, MusicaHistorico.criado_em >= limiar)
+        .group_by(MusicaHistorico.titulo)
+        .all()
+    )
+    ultimas: dict = {}
+    for titulo, quando in linhas:
+        chave = _titulo_normalizado(titulo)
+        if quando is not None and (chave not in ultimas or quando > ultimas[chave]):
+            ultimas[chave] = quando
+    return ultimas
+
+
 def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, custo_duracao=None):
-    from app.live.musical_curado import INTERVALO_ARTISTA_MIN, artista_da_faixa, candidatos
+    from app.live.musical_curado import (INTERVALO_ARTISTA_MIN, ROTACAO_DIAS, artista_da_faixa, candidatos,
+                                         ordenar_por_rotacao)
     from app.live.identidade_musical import corresponde, versao_de_estudio
     ids, titulos, canais = _historico_musicas(programa.id)
     ids |= set(evitar_ids or ())
@@ -1749,8 +1772,11 @@ def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, cu
         MusicaHistorico.programa_id == programa.id, MusicaHistorico.criado_em >= limite).all()
     artistas = {artista_da_faixa(m.titulo, m.canal) for m in recentes}
     pool = candidatos(programa, artistas, titulos)
-    random.shuffle(pool)
+    # Rotação cíclica entre TODOS os programas da rádio: a obra que tocou há mais tempo (ou nunca) tem a vez.
+    pool = ordenar_por_rotacao(pool, _ultimas_execucoes_da_radio(db, programa.radio_config_id, ROTACAO_DIAS))
     if custo_duracao is not None and pool:
+        # A duração só desempata dentro da janela das mais "descansadas"; senão ela atropelaria a rotação.
+        pool = pool[:max(_JANELA_ROTACAO_MIN, len(pool) // 3)]
         indices = _melhores_pela_duracao(_duracoes_conhecidas(db, pool), custo_duracao)
         pool = [pool[i] for i in indices]
     for artista, titulo in pool[:_MAX_TENTATIVAS_FALLBACK_CURADO]:

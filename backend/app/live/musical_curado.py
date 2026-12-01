@@ -53,6 +53,117 @@ RESERVA = (
     ("Jorge Ben Jor", "Fio Maravilha"),
     ("Lulu Santos", "Toda Forma de Amor"),
     ("Billy Joel", "We Didn't Start the Fire"),
+    # Ampliação de 01/12/2026 (rotação mais cíclica): a lista anterior tinha 36 obras e todo programa sorteava dela.
+    ("Stevie Wonder", "Superstition"),
+    ("Stevie Wonder", "I Just Called to Say I Love You"),
+    ("Marvin Gaye", "Let's Get It On"),
+    ("Marvin Gaye", "Sexual Healing"),
+    ("Diana Ross", "Upside Down"),
+    ("Chic", "Le Freak"),
+    ("Earth, Wind & Fire", "Let's Groove"),
+    ("Rick James", "Super Freak"),
+    ("Prince", "Kiss"),
+    ("Prince", "When Doves Cry"),
+    ("Whitney Houston", "How Will I Know"),
+    ("Lionel Richie", "All Night Long (All Night)"),
+    ("Lionel Richie", "Hello"),
+    ("Hall & Oates", "Maneater"),
+    ("Hall & Oates", "Private Eyes"),
+    ("Phil Collins", "In the Air Tonight"),
+    ("Toto", "Africa"),
+    ("Toto", "Rosanna"),
+    ("Journey", "Don't Stop Believin'"),
+    ("Foreigner", "I Want to Know What Love Is"),
+    ("Survivor", "Eye of the Tiger"),
+    ("Bon Jovi", "Livin' on a Prayer"),
+    ("Europe", "The Final Countdown"),
+    ("Guns N' Roses", "Sweet Child o' Mine"),
+    ("Eric Clapton", "Wonderful Tonight"),
+    ("Fleetwood Mac", "Go Your Own Way"),
+    ("Fleetwood Mac", "Dreams"),
+    ("Eagles", "Hotel California"),
+    ("The Police", "Every Breath You Take"),
+    ("The Police", "Roxanne"),
+    ("U2", "With or Without You"),
+    ("U2", "One"),
+    ("The Cure", "Just Like Heaven"),
+    ("The Cure", "Friday I'm in Love"),
+    ("Simple Minds", "Don't You (Forget About Me)"),
+    ("Duran Duran", "Hungry Like the Wolf"),
+    ("Duran Duran", "Rio"),
+    ("Spandau Ballet", "True"),
+    ("Wham!", "Wake Me Up Before You Go-Go"),
+    ("George Michael", "Careless Whisper"),
+    ("George Michael", "Faith"),
+    ("Culture Club", "Karma Chameleon"),
+    ("Eurythmics", "Here Comes the Rain Again"),
+    ("Soft Cell", "Tainted Love"),
+    ("Kim Wilde", "Kids in America"),
+    ("Blondie", "Heart of Glass"),
+    ("Blondie", "Call Me"),
+    ("Pat Benatar", "Love Is a Battlefield"),
+    ("Bonnie Tyler", "Total Eclipse of the Heart"),
+    ("Belinda Carlisle", "Heaven Is a Place on Earth"),
+    ("Roxette", "It Must Have Been Love"),
+    ("Roxette", "Listen to Your Heart"),
+    ("Ace of Base", "The Sign"),
+    ("Haddaway", "What Is Love"),
+    ("2 Unlimited", "No Limit"),
+    ("La Bouche", "Be My Lover"),
+    ("Backstreet Boys", "I Want It That Way"),
+    ("TLC", "No Scrubs"),
+    ("Spice Girls", "Wannabe"),
+    ("Ricky Martin", "Livin' la Vida Loca"),
+    ("Oasis", "Wonderwall"),
+    ("Radiohead", "Creep"),
+    ("Nirvana", "Smells Like Teen Spirit"),
+    ("R.E.M.", "Losing My Religion"),
+    ("Sade", "Smooth Operator"),
+    ("Seal", "Kiss from a Rose"),
+    ("Sinéad O'Connor", "Nothing Compares 2 U"),
+    ("Dire Straits", "Sultans of Swing"),
+    ("Dire Straits", "Walk of Life"),
+    ("Bob Marley & The Wailers", "Is This Love"),
+    ("Bob Marley & The Wailers", "No Woman, No Cry"),
+    ("Elton John", "I'm Still Standing"),
+    ("Rod Stewart", "Da Ya Think I'm Sexy?"),
+    ("The Pointer Sisters", "I'm So Excited"),
+    ("Kool & The Gang", "Get Down On It"),
+    ("Village People", "Y.M.C.A."),
+    ("Boney M.", "Rasputin"),
+    ("Tim Maia", "Descobridor dos Sete Mares"),
+    ("Tim Maia", "Me Dê Motivos"),
+    ("Jorge Ben Jor", "Mas Que Nada"),
+    ("Roberto Carlos", "Detalhes"),
+    ("Roberto Carlos", "Emoções"),
+    ("Rita Lee", "Lança Perfume"),
+    ("Rita Lee", "Ovelha Negra"),
+    ("Os Paralamas do Sucesso", "Alagados"),
+    ("Os Paralamas do Sucesso", "Óculos"),
+    ("Barão Vermelho", "Pro Dia Nascer Feliz"),
+    ("Cazuza", "Exagerado"),
+    ("Titãs", "Sonífera Ilha"),
+    ("Kid Abelha", "Como Eu Quero"),
+    ("Legião Urbana", "Pais e Filhos"),
+    ("Legião Urbana", "Será"),
+    ("Capital Inicial", "Primeiros Erros (Chove)"),
+    ("Engenheiros do Hawaii", "Infinita Highway"),
+    ("Lulu Santos", "Como uma Onda"),
+    ("Djavan", "Oceano"),
+    ("Djavan", "Flor de Lis"),
+    ("Gilberto Gil", "Aquele Abraço"),
+    ("Marina Lima", "Fullgás"),
+    ("Ritchie", "Menina Veneno"),
+    ("Blitz", "Você Não Soube Me Amar"),
+    ("Ultraje a Rigor", "Inútil"),
+    ("Raul Seixas", "Gita"),
+    ("Raul Seixas", "Maluco Beleza"),
+    ("Elis Regina", "Como Nossos Pais"),
+    ("Skank", "Garota Nacional"),
+    ("Cássia Eller", "Malandragem"),
+    ("Zé Ramalho", "Chão de Giz"),
+    ("Zé Ramalho", "Admirável Gado Novo"),
+    ("Roupa Nova", "Dona"),
 )
 
 # Fatos editoriais mínimos, com procedência. Não se derivam histórias do ano de
@@ -140,7 +251,9 @@ def instrucao_editorial(ctx) -> list[str]:
     historico = " ".join(contexto_de_fatos(ctx))
     linhas = [
         "DIREÇÃO DO MUSICAL COM CURADORIA: uma intenção e uma ideia por entrada; música é o centro.",
-        "Comece anúncios pelo artista e título confirmados. Identificação contém só rádio, frequência e programa.",
+        "Anúncio de música é um link de rádio: pode abrir reagindo à faixa anterior e sempre diz artista e título "
+        "confirmados, uma vez, como entrada da música; nunca só os dois nomes. Identificação contém só rádio, "
+        "frequência e programa.",
         "Não transforme toda entrada em história de pista ou lista de locais de trabalho. "
         "Referência local só quando acrescentar algo. Não afirme público lotado, demanda ou participação inexistente.",
         "Transição pode começar direto no assunto. Não force callback, 'e já que', 'e falando' ou 'olha só'.",
@@ -214,7 +327,9 @@ def restringir_fatos(fala: str, historico: tuple[str, ...], nome_programa: str) 
     permitidos = {normalizar(fato) for titulo, fato, _ in FATOS if normalizar(titulo) in contexto}
     alegacao = re.compile(r"\b(19\d{2}|20\d{2}|mil novecentos|dois mil|album|disco de|"
                          r"produz\w*|producao|produtor\w*|compos\w*|lanc\w*|grav\w*|premi\w*|grammy|"
-                         r"fundad\w*|vendeu|paradas|vezes por semana)\b")
+                         r"fundad\w*|vendeu|paradas|vezes por semana|nasceu|nasceram|dizem que|conta-se|"
+                         r"inspirad\w*|escrit[ao]|escreveu|abre o disco|abre o album|faixa que abre|primeira faixa|"
+                         r"foi feita|foi feito|viagem de)\b")
     frases = re.split(r"(?<=[.!?])\s+", fala)
     seguras = []
     removida_antes = False
@@ -244,6 +359,44 @@ def candidatos(programa, artistas_recentes: set[str], titulos_tocados: set[str])
         itens = list(RESERVA)
     return [(a, t) for a, t in itens if not titulo_ja_tocado(t, titulos_tocados)
             and normalizar(a).replace(" ", "") not in artistas_recentes]
+
+
+ROTACAO_DIAS = 30  # janela do histórico (todos os programas da rádio) que define "tocada há mais tempo"
+_MIN_CARACTERES_CONTENCAO = 6
+
+
+def ultima_execucao(titulo: str, ultimas: dict) -> int | None:
+    """Dia (ordinal) em que a obra tocou pela última vez, ou None se não consta da janela.
+
+    `ultimas` mapeia título normalizado (ver app.live.music._titulo_normalizado) ao último instante em que tocou. A
+    mesma obra aparece com 'sotaque' diferente (título do vídeo × título canônico), por isso também casa por contenção
+    de palavras inteiras, como `titulo_ja_tocado`."""
+    from app.live.music import _titulo_normalizado
+    chave = _titulo_normalizado(titulo)
+    if not chave or not ultimas:
+        return None
+    if chave in ultimas:
+        return ultimas[chave].toordinal()
+    alvo = f" {chave} "
+    dias = []
+    for outro, quando in ultimas.items():
+        if not outro:
+            continue
+        menor, maior = sorted((alvo, f" {outro} "), key=len)
+        if len(menor.strip()) >= _MIN_CARACTERES_CONTENCAO and menor in maior:
+            dias.append(quando.toordinal())
+    return max(dias) if dias else None
+
+
+def ordenar_por_rotacao(pool: list[tuple[str, str]], ultimas: dict) -> list[tuple[str, str]]:
+    """Rotação cíclica: quem nunca tocou na janela vem primeiro, depois quem tocou há mais tempo.
+
+    A granularidade é o dia: obras que tocaram no mesmo dia empatam e saem em ordem aleatória, para a sequência não
+    ficar mecânica. Antes do ciclo fechar nenhuma obra volta; fechado, recomeça pela mais antiga."""
+    import random
+    embaralhado = list(pool)
+    random.shuffle(embaralhado)
+    return sorted(embaralhado, key=lambda c: ultima_execucao(c[1], ultimas) or 0)
 
 
 def pedido_aprovado(programa, query: str) -> tuple[str, str] | None:

@@ -370,37 +370,60 @@ FUTUROS = (
 
 MUSICAL_CURADO = replace(
     VARIEDADES_LEVES, id=ID_CURADO, nome="Musical com curadoria",
-    promessa="Música no centro, com repertório confiável e conversa breve.",
+    promessa="Música no centro, com repertório confiável e uma locução de rádio de verdade: próxima, viva e com contexto.",
     conteudo="Músicas do repertório aprovado, curiosidades verificadas e participação real.",
-    conducao="Próxima, animada e concisa, uma intenção por entrada.",
-    unidade_principal="anúncio de 8 a 15 s; conversa de 20 a 30 s",
+    conducao="Próxima, animada, com pique de rádio: cada entrada é um link que emenda o que tocou no que vem.",
+    unidade_principal="link de 12 a 26 s; conversa de 22 a 48 s",
+    # 01/12/2026: as unidades antigas (anúncio de 5 a 15 s, comentário de 15 a 30 s) produziam falas de 3 a 6 s sem
+    # contexto ("Lulu Santos, Tempos Modernos. Manda ver!"). Rádio musical de verdade fala em links de 10 a 35 s
+    # (pesquisa §3) e o ritmo vem do conteúdo, não de encher tempo: o mínimo evita o fragmento, o máximo evita o
+    # discurso. Cerca de 8 min de fala por hora, dentro de `faixa_fala_pct`.
     unidades={
-        "abertura": Unidade(15, 20, 25), "retomada": Unidade(5, 8, 10),
-        "musica": Unidade(5, 10, 15), "identificacao": Unidade(3, 6, 8),
-        "comentario": Unidade(15, 22, 30), "chamada_ouvinte": Unidade(15, 22, 30),
-        "encerramento": Unidade(15, 20, 25), "*": Unidade(15, 22, 30),
+        "abertura": Unidade(25, 35, 48), "retomada": Unidade(10, 15, 24),
+        "musica": Unidade(12, 17, 26), "identificacao": Unidade(5, 8, 12),
+        "comentario": Unidade(22, 34, 48), "chamada_ouvinte": Unidade(20, 30, 42),
+        "encerramento": Unidade(20, 28, 38), "*": Unidade(15, 25, 40),
     },
-    comportamento=replace(COMPORTAMENTO_VARIEDADES, uma_faixa_por_bloco=True,
+    # hora_e_marco=False: na simulação de 01/12 (Sonnet 5.5, sem relógio) "agora são catorze e X" apareceu em 15 de 21
+    # falas; hora certa e marco de programa só quando o formato pede (regra abaixo), nunca sorteados a cada bloco.
+    comportamento=replace(COMPORTAMENTO_VARIEDADES, uma_faixa_por_bloco=True, hora_e_marco=False,
                           ia_pode_adicionar_blocos=False, naturalidade_encenada=False),
     roteiro_padrao=("musica", "musica", "comentario", "musica", "musica", "identificacao",
                     "musica", "musica", "chamada_ouvinte", "musica", "musica"),
     relogio_padrao=None, aliases=("flashback",),
-    direcao_cabecalho="FORMATO MUSICAL COM CURADORIA: a seleção musical conduz o programa; cada fala tem uma função.",
-    direcao_regras=("Uma ideia por entrada; respeite o orçamento específico do bloco.",
-                    "Anúncio começa pelo artista e título confirmados, sem história longa.",
-                    "Curiosidade somente com fonte; sem fonte, não invente dados nem bastidores.",
-                    "Não acrescente música por citação nem comentários fora da sequência."),
+    direcao_cabecalho="FORMATO MUSICAL COM CURADORIA: a seleção musical conduz o programa e a sua voz é a companhia "
+                      "entre as músicas, com pique de rádio.",
+    direcao_regras=(
+        "Fale como um locutor de rádio falando com UMA pessoa: 'você', ritmo vivo, energia de quem gosta do que toca. "
+        "Cada fala é um único raciocínio em 3 a 5 frases ligadas entre si (uma emenda na outra), de tamanhos variados.",
+        "Nunca devolva frases soltas, só artista e título, nem um bordão sem contexto ('Manda ver!'). Toda fala diz "
+        "alguma coisa: uma reação, uma imagem, uma situação em que a música cai bem, ou um fato verificado.",
+        "Respeite a meta de segundos do bloco: ela é o mínimo para a fala ter sentido e o máximo para não virar "
+        "discurso. Sem fato verificado, fale da experiência de ouvir, sem inventar bastidor, data ou crédito.",
+        "Diga a hora no máximo uma vez a cada quatro falas e nunca em duas seguidas.",
+        "O nome da rádio e do programa entram na abertura, na retomada, na identificação e no encerramento; nas demais "
+        "falas, só se acrescentar algo, e nunca em duas falas seguidas. Não repita o slogan nem o mesmo fecho.",
+        "Não acrescente música por citação nem comentários fora da sequência.",
+    ),
     participacao="Uma pergunta concreta na chamada; somente recados reais e autorizados podem ser lidos.",
     faixa_fala_pct=(8.0, 18.0), limites=LimitesCoerencia(),
     funcoes={**VARIEDADES_LEVES.funcoes,
-             "abertura": "Apresente locutor, rádio e a seleção musical; sem pesquisa, lista de locais ou pergunta.",
-             "retomada": "Acolha quem chegou e identifique o programa em uma frase, sem reabrir o programa.",
-             "identificacao": "Diga somente rádio, frequência e nome do programa; uma frase.",
-             "musica": "Diga artista e título da faixa confirmada e acrescente UMA frase que situe o ouvinte: um fato verificado "
-                       "(só se constar dos fatos verificados) ou o que a música faz sentir ou perceber. Nunca "
-                       "devolva só artista e título, nem um bordão solto ('Manda ver!'); sem convite à participação.",
-             "comentario": "Uma curiosidade com fonte ou uma observação musical breve; depois volte à música.",
-             "encerramento": "Agradeça, identifique a rádio e despeça-se; não faça outro resumo do programa."},
+             "abertura": "Apresente locutor, rádio e a seleção musical com calor e contexto: quem está falando, o clima "
+                         "da seleção de hoje e o que o ouvinte vai ouvir; sem pesquisa, lista de locais ou pergunta.",
+             "retomada": "Acolha quem chegou: situe o programa e a rádio em uma frase e dê o clima do que está tocando, "
+                         "sem reabrir o programa.",
+             "identificacao": "Diga rádio, frequência e nome do programa, com uma frase curta de assinatura que "
+                              "combine com o momento.",
+             "musica": "Faça o LINK DE RÁDIO em 3 a 4 frases conectadas: (1) feche o que acabou de tocar com uma reação "
+                       "ou observação sincera, quando houver faixa anterior; (2) um gancho que prepare o ouvido, que "
+                       "pode ser um fato verificado (só se constar dos fatos verificados) ou o que a música faz sentir, "
+                       "lembrar ou fazer; (3) apresente artista e título da faixa confirmada, de modo que o nome seja a "
+                       "entrada da música. Sem convite à participação.",
+             "comentario": "Converse em 3 a 5 frases ligadas: parta da música que acabou de tocar ou de uma sensação "
+                           "comum de ouvir música, traga uma ideia concreta (fato só se verificado) e um exemplo do dia "
+                           "a dia do ouvinte; feche apontando para a música que vem, sem prometer o que não está agendado.",
+             "encerramento": "Agradeça a companhia com calor, diga rádio e programa e despeça-se; sem outro resumo do "
+                             "programa."},
 )
 
 FORMATOS: Mapping[str, Formato] = {

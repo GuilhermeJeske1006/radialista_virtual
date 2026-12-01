@@ -95,8 +95,8 @@ def test_rotacao_por_artista_independe_de_video(db_session, programa_flashback, 
 
 
 def test_orcamento_por_funcao_e_sem_comentarios_extras(programa_flashback):
-    assert orcamento_para("musical_curado", "identificacao", False).max_s == 8
-    assert orcamento_para("musical_curado", "musica", False).max_s == 15
+    assert orcamento_para("musical_curado", "identificacao", False).max_s == 12
+    assert orcamento_para("musical_curado", "musica", False).max_s == 26
     assert orcamento_para("musical_curado", "comentario", False).aplicar
     programa_flashback.estrutura_blocos = ["comentario"]
     assert _tipo_proximo_bloco(programa_flashback, 5, "comentario") == "musica"
@@ -268,3 +268,82 @@ def test_restringir_fatos_nao_deixa_fragmento_depois_de_frase_removida():
     fala = "Depeche Mode, Enjoy the Silence. Escrita e produzida em 1990. Gore. Um refrão que não sai da cabeça!"
     resultado = flashback.restringir_fatos(fala, ("musica: Enjoy the Silence",), "Flashback")
     assert resultado == "Depeche Mode, Enjoy the Silence. Um refrão que não sai da cabeça!"
+
+
+def test_reserva_sem_obras_repetidas():
+    chaves = [(flashback.normalizar(a), flashback.normalizar(t)) for a, t in flashback.RESERVA]
+    assert len(chaves) == len(set(chaves)) and len(chaves) >= 100
+
+
+def test_rotacao_poe_nunca_tocadas_primeiro_e_depois_a_mais_antiga():
+    agora = datetime.datetime(2026, 12, 1, 12, tzinfo=datetime.timezone.utc)
+    pool = [("A", "Obra Antiga"), ("B", "Obra Recente"), ("C", "Obra Inedita"), ("D", "Obra Mediana")]
+    ultimas = {"obra antiga": agora - datetime.timedelta(days=20), "obra recente": agora - datetime.timedelta(days=1),
+               "obra mediana": agora - datetime.timedelta(days=8)}
+    for _ in range(20):  # o embaralhamento só desempata o mesmo dia
+        assert [t for _, t in flashback.ordenar_por_rotacao(pool, ultimas)] == [
+            "Obra Inedita", "Obra Antiga", "Obra Mediana", "Obra Recente"]
+
+
+def test_rotacao_reconhece_a_obra_pelo_titulo_do_video(db_session, programa_flashback):
+    agora = datetime.datetime(2026, 12, 1, 12, tzinfo=datetime.timezone.utc)
+    ultimas = {"cyndi lauper girls just want to have fun": agora}
+    assert flashback.ultima_execucao("Girls Just Want to Have Fun", ultimas) == agora.toordinal()
+    assert flashback.ultima_execucao("Time After Time", ultimas) is None
+
+
+def test_rotacao_considera_outros_programas_da_mesma_radio(db_session, programa_flashback, monkeypatch):
+    """Antes só o histórico do próprio programa valia: o programa de hoje sorteava das mesmas faixas de ontem."""
+    outro = Programa(radio_config_id=programa_flashback.radio_config_id, nome="Manhã", perfil_programacao="padrao",
+                     horario_inicio=datetime.time(8), horario_fim=datetime.time(10))
+    db_session.add(outro)
+    db_session.flush()
+    programa_flashback.musicas_permitidas = ["Madonna - Like a Prayer", "Queen - Under Pressure", "Cher - Believe"]
+    agora = datetime.datetime.now(datetime.timezone.utc)
+    for titulo, dias in (("Like a Prayer", 1), ("Under Pressure", 5)):
+        db_session.add(MusicaHistorico(programa_id=outro.id, titulo=titulo, canal="x", video_id=f"v-{titulo}",
+                                       query=titulo, query_normalizada=titulo.lower(), origem="auto",
+                                       criado_em=agora - datetime.timedelta(days=dias)))
+    db_session.commit()
+    escolhidas = []
+
+    def resolver(db, titulo, artista, **kwargs):
+        escolhidas.append(titulo)
+        return MusicaEncontrada(video_id="v", titulo=titulo, canal=f"{artista} - Topic")
+    monkeypatch.setattr("app.live.router.resolver_musica_catalogada", resolver)
+    _selecionar_musica_para_bloco(db_session, programa_flashback)
+    assert escolhidas == ["Believe"]  # a única que não tocou em nenhum programa da rádio na janela
+
+
+def test_unidades_do_curado_garantem_link_com_contexto():
+    """Em 30/11 os anúncios saíam com 3 a 6 s ("Lulu Santos, Tempos Modernos. Manda ver!"): o mínimo de música fica
+    acima disso, e o total de fala por hora cabe na faixa do formato (8 a 18 %) com o roteiro do ciclo."""
+    from app.live.formatos import MUSICAL_CURADO
+    u = MUSICAL_CURADO.unidades
+    assert u["musica"].min_s >= 10 and u["comentario"].min_s >= 20 and u["retomada"].min_s >= 8
+    por_ciclo = sum(u[b].alvo_s for b in MUSICAL_CURADO.roteiro_padrao if b in u)
+    duracao_ciclo_s = MUSICAL_CURADO.roteiro_padrao.count("musica") * 4.2 * 60  # música ≈ 4 min 12 s no ar
+    pct = 100 * por_ciclo / (duracao_ciclo_s + por_ciclo)
+    assert MUSICAL_CURADO.faixa_fala_pct[0] <= pct <= MUSICAL_CURADO.faixa_fala_pct[1]
+
+
+def test_direcao_do_anuncio_pede_link_conectado_e_nao_artista_e_titulo_soltos():
+    from app.live.formatos import direcao_formato
+    direcao = direcao_formato("musical_curado", "musica", False)
+    assert "LINK DE RÁDIO" in direcao and "frases ligadas" in direcao
+    assert "12 a 26 segundos" in direcao
+    assert "Nunca devolva frases soltas" in direcao
+
+
+def test_historia_inventada_sai_mesmo_sem_ano_ou_credito():
+    """01/12: 'Dizem que ela nasceu numa viagem de trem' e 'a faixa que abre o disco' não constam de nenhum fato verificado."""
+    texto = ("Ainda com a brisa da janela, a tarde para diante de uma casa amarela. Dizem que ela nasceu numa viagem de trem. "
+             "Esta é a faixa que abre o disco, só violão e voz. Aqui vem Sobrado Amarelo, do Conjunto Maré Mansa.")
+    resultado = flashback.restringir_fatos(texto, ("musica: Sobrado Amarelo",), "Tarde Serena")
+    assert "nasceu" not in resultado and "abre o disco" not in resultado
+    assert "Sobrado Amarelo" in resultado
+
+
+def test_curado_nao_sorteia_hora_certa_a_cada_bloco():
+    from app.live.formatos import MUSICAL_CURADO
+    assert MUSICAL_CURADO.comportamento.hora_e_marco is False

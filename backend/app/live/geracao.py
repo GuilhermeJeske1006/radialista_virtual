@@ -273,7 +273,8 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
         if categoria == "musica" and ctx.musica.confirmada is not None and not falas_bloco:
             faixa = ctx.musica.confirmada
             if _sem_acento(faixa.titulo.lower()) not in _sem_acento(fala.lower()):
-                fala = f"{faixa.artista}, {faixa.titulo}. " + fala
+                # Entrada conectada ao fim do link, nunca "Artista, Título." solto na frente (soava como fragmento).
+                fala = f"{fala.rstrip()} A seguir, {faixa.titulo}, de {faixa.artista}."
     quantidade = 1
     if categoria == "musica":
         fala, quantidade = _extrair_quantidade_musicas(fala)
