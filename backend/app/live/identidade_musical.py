@@ -15,13 +15,22 @@ def _compacto(texto: str) -> str:
 
 _VERSAO_ALTERNATIVA = re.compile(
     r"\b(demo|medley|cover|karaoke|instrumental|slowed|sped up|speed up|ao vivo|live|"
-    r"acoustic|acustic[oa]|unplugged|extended|remix|wogan|top of the pops|hit man|performance)\b"
+    r"acoustic|acustic[oa]|unplugged|extended|remix|wogan|top of the pops|hit man|performance|"
+    r"12 (?:version|inch|mix|single)|club mix|dub mix|long version|full version|special version|"
+    r"alternate (?:version|take)|alt version)\b"
 )
+# Videoclipe oficial costuma abrir com cena falada/encenada (30/11: Girls Just Want to Have Fun, 4m27s num single de
+# 3m58s). Só vale quando não há upload de áudio da mesma obra.
+_VIDEOCLIPE = re.compile(r"\b(official (?:music )?video|music video|video oficial|clipe oficial|videoclipe)\b")
 _METADADO = re.compile(
     r"\b(official|oficial|music video|video|audio|lyrics?|lyric video|visualizer|hd|hq|4k|"
     r"remaster(?:ed|izado|izada)?|digital master|radio edit|video edit|album version|single version|"
     r"stereo|mono|version|versao)\b"
 )
+
+
+def eh_videoclipe(titulo: str) -> bool:
+    return bool(_VIDEOCLIPE.search(normalizar(titulo)))
 
 
 def versao_de_estudio(titulo: str, titulo_obra: str | None = None) -> bool:

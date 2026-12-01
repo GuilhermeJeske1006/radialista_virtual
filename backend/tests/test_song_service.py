@@ -175,3 +175,34 @@ def test_musica_catalogada_traz_inicio_do_vocal_medido_a_partir_do_inicio_salvo(
 
     assert reaproveitada.inicio_vocal_segundos == 21.0
     assert chamadas == [("abc123", 4, 200)]
+
+
+def test_videoclipe_e_versao_12_polegadas_do_catalogo_sao_resolvidos_de_novo(db_session, monkeypatch):
+    """30/11/2026: Hot Stuff foi ao ar na versão '12" Version' (6m48s) e Girls Just Want to Have Fun no videoclipe."""
+    monkeypatch.setattr("app.live.song_service.obter_fim_seguro", lambda video_id, duracao: None)
+    for artista, titulo, canal, antigo, novo in [
+        ("Donna Summer", "Hot Stuff", "Donna Summer - Topic", 'Hot Stuff (12" Version)', "Hot Stuff"),
+        ("Cyndi Lauper", "Girls Just Want to Have Fun", "CyndiLauperVEVO",
+         "Cyndi Lauper - Girls Just Want To Have Fun (Official Video)", "Girls Just Want to Have Fun"),
+    ]:
+        musica = buscar_ou_criar_musica(db_session, titulo, artista)
+        musica.youtube_video_id, musica.youtube_titulo, musica.youtube_canal = f"velho-{titulo[:3]}", antigo, canal
+        db_session.commit()
+        buscas = []
+
+        def _buscar(query, _titulo=novo, _canal=canal, **kwargs):
+            buscas.append(query)
+            return MusicaEncontrada(video_id=f"novo-{_titulo[:3]}", titulo=_titulo, canal=_canal, duracao_segundos=230)
+
+        monkeypatch.setattr("app.live.song_service.buscar_musica", _buscar)
+        resultado = resolver_musica_catalogada(db_session, titulo, artista, somente_estudio=True)
+        assert buscas and resultado.video_id == f"novo-{titulo[:3]}"
+
+
+def test_catalogo_de_estudio_limpo_nao_e_buscado_de_novo(db_session, monkeypatch):
+    musica = buscar_ou_criar_musica(db_session, "Take on Me", "a-ha")
+    musica.youtube_video_id, musica.youtube_titulo, musica.youtube_canal = "ok1", "Take on Me", "a-ha - Topic"
+    db_session.commit()
+    monkeypatch.setattr("app.live.song_service.buscar_musica",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("não deveria buscar")))
+    assert resolver_musica_catalogada(db_session, "Take on Me", "a-ha", somente_estudio=True).video_id == "ok1"

@@ -10,7 +10,7 @@ from app.live.music import (
     MusicaEncontrada, _sem_acento, buscar_musica, eh_instrumental, titulo_ja_tocado, videos_quebrados,
 )
 from app.models.musica import Musica
-from app.live.identidade_musical import corresponde, versao_de_estudio
+from app.live.identidade_musical import corresponde, eh_videoclipe, versao_de_estudio
 
 logger = logging.getLogger("radialista.song_service")
 
@@ -197,6 +197,8 @@ def resolver_musica_catalogada(
         or eh_instrumental(f"{musica_db.youtube_titulo or ''} {musica_db.youtube_canal or ''}")
         or not corresponde(artista, titulo, musica_db.youtube_titulo or "", musica_db.youtube_canal or "")
         or (somente_estudio and not versao_de_estudio(musica_db.youtube_titulo or "", titulo))
+        # videoclipe guardado antes da preferência por áudio: tenta de novo, que agora prefere o upload de áudio
+        or (somente_estudio and eh_videoclipe(musica_db.youtube_titulo or ""))
     ):
         # video salvo parou de tocar no painel (ver marcar_video_quebrado) ou e' versao sem voz
         # resolvida antes do filtro de cantada virar obrigatorio -- resolve de novo em vez de

@@ -19,7 +19,31 @@ Só imprime comandos; nunca escreve em produção. Faixa cuja análise falha é 
 import json
 import sys
 
+import yt_dlp
+
+from app.live import audio_analysis
 from app.live.audio_analysis import _CACHE_TTL_SEGUNDOS, _analisar
+
+
+def _url_audio_local(video_id: str) -> str | None:
+    """Mesma extração do servidor, mas tentando o cliente padrão do yt-dlp e depois o android: num IP residencial um
+    dos dois costuma entregar o formato de áudio."""
+    for cliente in (None, ["android"], ["ios"]):
+        opcoes = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
+                  "socket_timeout": 15}
+        if cliente:
+            opcoes["extractor_args"] = {"youtube": {"player_client": cliente}}
+        try:
+            with yt_dlp.YoutubeDL(opcoes) as ydl:
+                url = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False).get("url")
+            if url:
+                return url
+        except Exception:
+            continue
+    return None
+
+
+audio_analysis._url_audio_direta = _url_audio_local
 
 
 def linhas_redis(linhas) -> list[str]:

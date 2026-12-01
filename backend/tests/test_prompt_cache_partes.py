@@ -112,3 +112,16 @@ def test_linhas_sorteadas_do_prompt_base_nao_entram_no_prefixo_cacheavel():
     b = _partes_do_system([[prompt_base("o rio Itajaí-Mirim", "a mesa de som antiga", "ri de tudo")]], [])
     assert a[0] == b[0] == "Você é Rick Vallejo, locutor.\nRegra fixa da rádio."
     assert a[1] != b[1]
+
+
+def test_reescrita_mantem_o_prefixo_cacheavel_da_primeira_chamada():
+    from app.live.prompt_emissao import MotivosRevisao, PromptEmissao, prompt_revisao
+
+    sistema = SystemComPartes("estável\nvariável", "estável", "variável")
+    ctx = SimpleNamespace(orcamento=SimpleNamespace(max_s=10, min_s=3), wpm_fala=150.0)
+    motivos = MotivosRevisao(fala_parecida="outra fala", instrucoes_extras=("Faça mais curto.",))
+    revisao = prompt_revisao(ctx, PromptEmissao(sistema, "MSG"), "fala", motivos)
+    assert isinstance(revisao, SystemComPartes)
+    assert revisao.estatico == "estável"  # mesmo prefixo da primeira chamada: a reescrita lê o cache em vez de escrever
+    assert revisao.startswith("estável\nvariável") and "Faça mais curto." in revisao.dinamico
+    assert str(revisao).count("Faça mais curto.") == 1

@@ -863,4 +863,10 @@ def prompt_revisao(ctx: "ContextoEmissao", prompt: PromptEmissao, fala: str, mot
         )
     for instrucao in motivos.instrucoes_extras:
         revisao += f"\n{instrucao}"
+    base = prompt.system
+    if isinstance(base, SystemComPartes) and revisao.startswith(str(base)):
+        # A reescrita reaproveita o prefixo cacheável da primeira chamada: só o acréscimo entra no bloco variável.
+        # Como string comum, o system inteiro virava um bloco novo de ~10 mil tokens escrito a 1,25× sem leitura
+        # (30/11: as 4 reescritas do Opus).
+        return SystemComPartes(revisao, base.estatico, base.dinamico + revisao[len(str(base)):])
     return revisao
