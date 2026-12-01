@@ -252,3 +252,19 @@ def test_configurar_musical_aplica_perfil_neutro_com_repertorio_proprio(db_sessi
     assert programa_flashback.perfil_programacao == "musical_curado"
     assert programa_flashback.musicas_permitidas == ["Djavan - Oceano"]
     assert programa_flashback.pode_pesquisar is False and programa_flashback.ia_pode_adicionar_blocos is False
+
+
+def test_fecho_repetido_pede_reescrita_e_frase_curta_nao_conta():
+    historico = ("Depeche Mode, Enjoy the Silence. Aumenta esse volume que essa é clássica!",
+                 "Billy Joel, Uptown Girl. Piano animado.")
+    nova = "Eiffel 65, Blue. Aumenta esse volume que essa é clássica!"
+    assert flashback.frase_de_fecho_repetida(nova, historico) == "Aumenta esse volume que essa é clássica!"
+    assert flashback.avisos_editoriais(nova, historico)
+    assert flashback.frase_de_fecho_repetida("Lulu Santos, Tempos Modernos. Manda ver!", ("Outra. Manda ver!",)) is None
+    assert flashback.frase_de_fecho_repetida("Eiffel 65, Blue. Um refrão que gruda.", historico) is None
+
+
+def test_restringir_fatos_nao_deixa_fragmento_depois_de_frase_removida():
+    fala = "Depeche Mode, Enjoy the Silence. Escrita e produzida em 1990. Gore. Um refrão que não sai da cabeça!"
+    resultado = flashback.restringir_fatos(fala, ("musica: Enjoy the Silence",), "Flashback")
+    assert resultado == "Depeche Mode, Enjoy the Silence. Um refrão que não sai da cabeça!"

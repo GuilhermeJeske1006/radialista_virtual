@@ -134,3 +134,41 @@ def test_pauta_fixada_pelo_operador_vence_callback_musical(db_session, account, 
 def test_callback_vazio_nao_cria_pauta(db_session, account, programa):
     registrar_callback_musica(programa.id, "Faixa", "  ")
     assert proximo_assunto(db_session, programa) is None
+
+
+@pytest.mark.parametrize("origem", ["musica", "efemeride"])
+def test_assunto_de_outra_faixa_nunca_e_sorteado_do_banco(db_session, account, programa, origem):
+    """30/11/2026 (Flashback): o comentário depois de Cyndi Lauper e depois de Tim Maia falava de a-ha porque o
+    assunto 'a-ha - Take on Me' era sorteado do banco. Assunto de faixa só vale pelo callback logo depois dela."""
+    faixa = Assunto(
+        account_id=account.id, origem=origem, origem_ref_id=1, titulo="a-ha - Take on Me",
+        gancho="Take on Me é o sucesso de 1985.", fatos=["Take on Me é o sucesso de 1985."],
+        tags=["musica", "memoria"], peso_base=9.0,
+    )
+    db_session.add(faixa)
+    db_session.commit()
+    db_session.add(AssuntoPrograma(programa_id=programa.id, assunto_id=faixa.id, score=9.0, ponte="",
+                                   eixos_sugeridos=["memoria", "curiosidade", "fato"]))
+    db_session.commit()
+
+    assert proximo_assunto(db_session, programa) is None
+
+
+def test_banco_so_com_assuntos_de_faixa_nao_conta_como_estoque(db_session, account, programa):
+    from app.topics.pauta_conversa import pipeline_tem_estoque
+
+    faixa = Assunto(account_id=account.id, origem="musica", origem_ref_id=1, titulo="x - y", gancho="g",
+                    fatos=["f"], tags=["musica"], peso_base=9.0)
+    db_session.add(faixa)
+    db_session.commit()
+    db_session.add(AssuntoPrograma(programa_id=programa.id, assunto_id=faixa.id, score=9.0, ponte=""))
+    db_session.commit()
+    assert pipeline_tem_estoque(db_session, programa.id) is False
+
+    reserva = Assunto(account_id=account.id, origem="reserva", titulo="Outro", gancho="g", fatos=[],
+                      tags=["curiosidade"], peso_base=1.0)
+    db_session.add(reserva)
+    db_session.commit()
+    db_session.add(AssuntoPrograma(programa_id=programa.id, assunto_id=reserva.id, score=1.0, ponte=""))
+    db_session.commit()
+    assert pipeline_tem_estoque(db_session, programa.id) is True

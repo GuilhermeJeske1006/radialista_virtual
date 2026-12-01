@@ -391,6 +391,40 @@ def checar_bairro(fala: str, ctx: "ContextoEmissao") -> list[Violacao]:
     return violacoes
 
 
+def _formato_com_minimo_obrigatorio(ctx: "ContextoEmissao") -> bool:
+    """O mínimo vira reescrita só no musical com curadoria, onde o modelo econômico devolvia fragmentos (30/11).
+    Nos demais formatos o mínimo segue só como meta do prompt: uma chamada extra de LLM por fala curta é custo
+    que o cliente não pediu."""
+    from app.live.musical_curado import ativo
+    return ativo(ctx.programa)
+
+
+def checar_duracao_minima(fala: str, ctx: "ContextoEmissao") -> list[Violacao]:
+    """Pede uma única reescrita quando o modelo econômico devolve só um fragmento.
+
+    O orçamento já informava o mínimo no prompt, mas até aqui o backend só aplicava o
+    teto. Assim, respostas como "Manda ver!" passavam direto, apesar de ficarem muito
+    abaixo da unidade editorial do bloco. Esta checagem roda somente na fase ``pre``
+    (ver :func:`validar`), portanto usa a mesma segunda e última chamada que as demais
+    correções, sem criar uma terceira tentativa.
+    """
+    texto = (fala or "").strip()
+    if not texto or not abaixo_do_minimo(texto, ctx, ctx.wpm_fala):
+        return []
+    estimada = estimar_duracao_s(texto, ctx.wpm_fala)
+    minimo = ctx.orcamento.min_s
+    return [Violacao(
+        regra="fala_abaixo_do_minimo",
+        trecho=texto[:120],
+        instrucao_retry=(
+            f"A fala ficou curta e sem contexto suficiente (cerca de {estimada:.1f} segundos). "
+            f"Reescreva como uma entrada completa de pelo menos {minimo:g} segundos: situe o ouvinte, "
+            "cumpra a função deste bloco e não devolva bordão ou fragmento isolado."
+        ),
+        remediacao="fala_inteira",
+    )]
+
+
 CHECAGENS_POS_GERACAO: list[Checagem] = [checar_musicas, checar_promessas, checar_participacao,
                                          checar_pedido_sem_mencao, checar_dados, checar_bairro]
 
@@ -434,7 +468,10 @@ def validar(fala: str, ctx: "ContextoEmissao", fase: Literal["pre", "final"],
             checagens: Iterable[Checagem] | None = None) -> list[Violacao]:
     """Roda as checagens registradas. Uma checagem que quebra não derruba a fala: registra e segue."""
     violacoes: list[Violacao] = []
-    for checagem in (CHECAGENS_POS_GERACAO if checagens is None else checagens):
+    selecionadas = list(CHECAGENS_POS_GERACAO if checagens is None else checagens)
+    if fase == "pre" and checagens is None and _formato_com_minimo_obrigatorio(ctx):
+        selecionadas.append(checar_duracao_minima)
+    for checagem in selecionadas:
         try:
             violacoes += checagem(fala, ctx) or []
         except Exception:

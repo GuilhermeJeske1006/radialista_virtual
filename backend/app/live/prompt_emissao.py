@@ -761,8 +761,12 @@ def _persona(ctx: "ContextoEmissao") -> list[str]:
 
 # Linhas do system que mudam a cada bloco (hora, posição, rotação de verbo, direção do tipo de bloco). Ficam fora do
 # prefixo cacheável. Linha nova que não esteja aqui só reduz o acerto do cache (cai no bloco estável); nunca muda o texto.
+# As linhas que o `prompt_builder` sorteia a cada chamada (rodízio de detalhe local, detalhe da bíblia da rádio e
+# traço marcante) também ficam aqui: em produção (30/11/2026) elas ficavam no prefixo e o cache escrevia ~7 mil
+# tokens por chamada sem nunca ler (cache_read=0 em todas as 57 chamadas), custando 25% a mais sem benefício.
 _PREFIXOS_LINHA_VARIAVEL = ("Contexto atual", "O programa segue", "Esta é aproximadamente", "Ao citar a identificação",
-                            "Este bloco é", "Evite nesta entrada", "Grade cadastrada", "Fatos verificados")
+                            "Este bloco é", "Evite nesta entrada", "Grade cadastrada", "Fatos verificados",
+                            "Detalhe real da cidade", "Detalhe real de como a rádio", "Um traço marcante seu")
 
 
 def _partes_do_system(secoes_estaveis: list[list[str]], secoes_variaveis: list[list[str]]) -> tuple[str, str]:

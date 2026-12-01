@@ -94,3 +94,21 @@ def test_prompt_real_mesmo_estavel_em_blocos_diferentes_e_cobre_a_maior_parte():
     assert len(prompts[0].system.estatico) >= 0.5 * len(str(prompts[0].system))
     for p in prompts:  # nada some: o system completo continua o mesmo texto de antes
         assert Counter(p.system.estatico.splitlines() + p.system.dinamico.splitlines()) == Counter(str(p.system).splitlines())
+
+
+def test_linhas_sorteadas_do_prompt_base_nao_entram_no_prefixo_cacheavel():
+    """Em prod (30/11/2026) o detalhe local, o da bíblia e o traço marcante rodavam a cada chamada dentro do prefixo:
+    cache_read=0 em todas as chamadas e ~7 mil tokens escritos (25% mais caros) por fala."""
+    def prompt_base(local, biblia, traco):
+        return "\n".join([
+            "Você é Rick Vallejo, locutor.",
+            f"Um traço marcante seu, sua 'marca registrada' (implicância boba): {traco}. Use com moderação.",
+            f"Detalhe real da cidade da rádio, pra puxar assunto local (não force): {local}.",
+            f"Detalhe real de como a rádio funciona por dentro (não force): {biblia}.",
+            "Regra fixa da rádio.",
+        ])
+
+    a = _partes_do_system([[prompt_base("a ponte pênsil", "o café da recepção", "diz 'bora'")]], [])
+    b = _partes_do_system([[prompt_base("o rio Itajaí-Mirim", "a mesa de som antiga", "ri de tudo")]], [])
+    assert a[0] == b[0] == "Você é Rick Vallejo, locutor.\nRegra fixa da rádio."
+    assert a[1] != b[1]

@@ -97,3 +97,13 @@ def test_modelo_barato_so_nas_falas_curtas_e_so_quando_configurado(monkeypatch):
     geracao._gerar_falas_bloco(_ctx("musica"), "m", "s", portas)
     geracao._gerar_falas_bloco(_ctx("comentario"), "m", "s", portas)
     assert portas.chamadas == [{"model": "claude-sonnet-5-5"}, {}]  # comentário segue no modelo principal
+
+
+def test_reescrita_de_qualidade_sobe_para_modelo_principal(monkeypatch):
+    monkeypatch.setattr(settings, "llm_model_falas_curtas", "claude-sonnet-5-5")
+    portas = _Portas()
+    geracao._gerar_falas_bloco(_ctx("musica"), "m", "s", portas)
+    geracao._gerar_falas_bloco(
+        _ctx("musica"), "m", "s", portas, permitir_modelo_economico=False,
+    )
+    assert portas.chamadas == [{"model": "claude-sonnet-5-5"}, {}]

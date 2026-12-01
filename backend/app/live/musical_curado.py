@@ -67,6 +67,40 @@ FATOS = (
      "https://www.michaeljackson.com/albums/thriller/"),
     ("Beat It", "Beat It faz parte do álbum Thriller, de Michael Jackson.",
      "https://www.michaeljackson.com/albums/thriller/"),
+    ("Girls Just Want to Have Fun", "Girls Just Want to Have Fun faz parte do álbum She's So Unusual, de Cyndi Lauper.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Take on Me", "Take on Me faz parte do álbum Hunting High and Low, do a-ha.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Never Gonna Give You Up", "Never Gonna Give You Up faz parte do álbum Whenever You Need Somebody, de Rick Astley.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Enjoy the Silence", "Enjoy the Silence faz parte do álbum Violator, do Depeche Mode.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Uptown Girl", "Uptown Girl faz parte do álbum An Innocent Man, de Billy Joel.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Sweet Dreams", "Sweet Dreams faz parte do álbum de mesmo nome, do Eurythmics.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Dancing Queen", "Dancing Queen faz parte do álbum Arrival, do ABBA.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Hot Stuff", "Hot Stuff faz parte do álbum Bad Girls, de Donna Summer.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("West End Girls", "West End Girls faz parte do álbum Please, do Pet Shop Boys.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Tempos Modernos", "Tempos Modernos dá nome ao álbum de Lulu Santos.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Another One Bites the Dust", "Another One Bites the Dust faz parte do álbum The Game, do Queen.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Believe", "Believe dá nome ao álbum de Cher.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Everybody Wants To Rule The World", "Everybody Wants To Rule The World faz parte do álbum Songs from the Big Chair, do Tears For Fears.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Tempo Perdido", "Tempo Perdido faz parte do álbum Dois, da Legião Urbana.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Walking on Broken Glass", "Walking on Broken Glass faz parte do álbum Diva, de Annie Lennox.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Blue (Da Ba Dee)", "Blue (Da Ba Dee) faz parte do álbum Europop, do Eiffel 65.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
+    ("Don't Stop 'Til You Get Enough", "Don't Stop 'Til You Get Enough faz parte do álbum Off the Wall, de Michael Jackson.",
+     "discografia oficial do artista (conferir antes de ampliar a lista)"),
 )
 
 
@@ -92,10 +126,18 @@ def artista_da_faixa(titulo: str, canal: str) -> str:
     return normalizar(canal or titulo.split(" - ", 1)[0]).replace(" ", "")
 
 
+def contexto_de_fatos(ctx) -> tuple[str, ...]:
+    """Histórico recente mais a faixa confirmada do bloco: o fato verificado de uma música vale já no anúncio dela,
+    antes de ela aparecer em qualquer fala do histórico."""
+    faixa = getattr(getattr(ctx, "musica", None), "confirmada", None)
+    extra = (f"{faixa.artista} {faixa.titulo}",) if faixa is not None else ()
+    return (*ctx.memoria.historico, *extra)
+
+
 def instrucao_editorial(ctx) -> list[str]:
     if not ativo(ctx.programa):
         return []
-    historico = " ".join(ctx.memoria.historico)
+    historico = " ".join(contexto_de_fatos(ctx))
     linhas = [
         "DIREÇÃO DO MUSICAL COM CURADORIA: uma intenção e uma ideia por entrada; música é o centro.",
         "Comece anúncios pelo artista e título confirmados. Identificação contém só rádio, frequência e programa.",
@@ -131,7 +173,35 @@ def avisos_editoriais(fala: str, historico: tuple[str, ...]) -> list[str]:
     atual = normalizar(fala)
     repetidas = [t for t in ("pista", "malharia", "olha so", "e ja que", "no volante")
                  if recentes.count(t) >= 2 and t in atual]
-    return ["Reescreva sem as expressões já saturadas: " + ", ".join(repetidas)] if repetidas else []
+    avisos = ["Reescreva sem as expressões já saturadas: " + ", ".join(repetidas)] if repetidas else []
+    fecho = frase_de_fecho_repetida(fala, historico)
+    if fecho:
+        avisos.append(f"A frase final '{fecho}' já foi dita neste programa. Feche esta entrada com outra ideia, "
+                      "sem bordão repetido.")
+    return avisos
+
+
+def _frases(texto: str) -> list[str]:
+    limpo = re.sub(r"\[[^\]]+\]", "", texto)
+    return [f.strip() for f in re.split(r"(?<=[.!?])\s+", limpo) if f.strip()]
+
+
+def frase_de_fecho_repetida(fala: str, historico: tuple[str, ...], janela: int = 8) -> str | None:
+    """Última frase da fala quando ela (ou uma frase curta de fecho) já aparece nas falas recentes.
+
+    Em 30/11/2026 'Aumenta esse volume que essa é clássica!' fechou quatro anúncios de música numa hora. Frases
+    de uma ou duas palavras ('Manda ver!') só contam quando repetem exatamente a mesma frase."""
+    frases = _frases(fala)
+    if not frases:
+        return None
+    ultima = frases[-1]
+    chave = normalizar(ultima)
+    if len(chave.split()) < 3:
+        return None
+    for anterior in historico[-janela:]:
+        if any(normalizar(f) == chave for f in _frases(anterior)):
+            return ultima
+    return None
 
 
 def restringir_fatos(fala: str, historico: tuple[str, ...], nome_programa: str) -> str:
@@ -146,8 +216,18 @@ def restringir_fatos(fala: str, historico: tuple[str, ...], nome_programa: str) 
                          r"produz\w*|producao|produtor\w*|compos\w*|lanc\w*|grav\w*|premi\w*|grammy|"
                          r"fundad\w*|vendeu|paradas|vezes por semana)\b")
     frases = re.split(r"(?<=[.!?])\s+", fala)
-    seguras = [f for f in frases if not alegacao.search(normalizar(f))
-               or normalizar(re.sub(r"\[[^\]]+\]", "", f)) in permitidos]
+    seguras = []
+    removida_antes = False
+    for f in frases:
+        if alegacao.search(normalizar(f)) and normalizar(re.sub(r"\[[^\]]+\]", "", f)) not in permitidos:
+            removida_antes = True
+            continue
+        # Sobra de frase cortada ("Gore.", "Escrita por Martin."): fragmento curto e sem exclamação logo depois
+        # de uma frase removida não tem sentido sozinho.
+        if removida_antes and len(f.split()) <= 2 and not f.rstrip().endswith(("!", "?")):
+            continue
+        removida_antes = False
+        seguras.append(f)
     resultado = " ".join(seguras).strip()
     if len(resultado.split()) < 5:
         resultado = f"Um refrão conhecido muda o ritmo do dia. A seleção de clássicos continua no {nome_programa}."

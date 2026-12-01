@@ -67,10 +67,12 @@ def roteiro_base(programa: Programa) -> list[str]:
 
 
 def inserir_vinhetas_na_estrutura(programa: Programa, vinhetas: list[BibliotecaAudioItem]) -> list[str]:
-    """Abertura no indice 0 (a cada volta do loop vira tambem identificacao), passagem uma vez no
-    meio. Encerramento NUNCA entra: o encerramento nao faz parte do loop, o ao vivo toca essa
-    vinheta logo depois da fala de encerramento (ver vinheta_encerramento_id em app.live.router).
-    Nao duplica: vinheta que ja esta na estrutura fica onde esta."""
+    """Abertura no índice 0 e passagem no meio; o seletor limita cada uma ao seu momento.
+
+    A estrutura roda em ciclo, mas ``app.live.roteiro.vinheta_permitida_no_momento``
+    impede a abertura de reaparecer nas voltas seguintes. Encerramento NUNCA entra: o
+    ao vivo toca essa vinheta apenas depois da fala de encerramento.
+    """
     estrutura = [b for b in (programa.estrutura_blocos or []) if b.strip()] or roteiro_base(programa)
     por_papel = {v.papel: v for v in vinhetas if v.id is not None}
 

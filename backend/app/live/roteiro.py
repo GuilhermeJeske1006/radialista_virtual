@@ -114,6 +114,27 @@ def vinheta_bloqueada_pela_natureza(vinheta: Any, ultima_categoria: str | None) 
     return getattr(vinheta, "uso", "generica") == "promocao" and ultima_categoria in _CATEGORIAS_NOTICIA_LIKE
 
 
+def vinheta_permitida_no_momento(vinheta: Any, historico: list[str], total_falas: int) -> bool:
+    """Restringe as três vinhetas automáticas ao papel editorial cadastrado.
+
+    ``estrutura_blocos`` roda em ciclo; por isso uma peça de abertura gravada no primeiro
+    índice voltava no meio da hora e dizia que o programa estava começando. A abertura só
+    pode tocar na largada (antes da primeira fala ou logo depois da fala de abertura no
+    formato musical), a passagem nunca abre o programa e o encerramento só é anexado pelo
+    fluxo dedicado de encerramento no router.
+    """
+    papel = getattr(vinheta, "papel", None)
+    if papel == "encerramento":
+        return False
+    if papel == "abertura":
+        if not historico and total_falas == 0:
+            return True
+        return total_falas == 1 and len(historico) == 1 and historico[0].startswith("abertura:")
+    if papel == "passagem":
+        return bool(historico) or total_falas > 0
+    return True
+
+
 def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloco:
     db, account, radialista, programa = entrada.db, entrada.account, entrada.radialista, entrada.programa
     historico = entrada.dados.historico
@@ -166,6 +187,7 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
         vinheta = portas.buscar_vinheta_ativa(db, account, tipo)
         texto_vinheta = ((vinheta.texto or "").strip() if vinheta is not None else "")
         if (vinheta is not None and (vinheta.audio_path or texto_vinheta)
+                and vinheta_permitida_no_momento(vinheta, historico, total_falas)
                 and not vinheta_bloqueada_pela_natureza(vinheta, ultima_categoria)):
             return DecisaoBloco(tipo="vinheta", categoria="vinheta", passos_roteiro=passos_roteiro, vinheta=vinheta,
                                 **comum)

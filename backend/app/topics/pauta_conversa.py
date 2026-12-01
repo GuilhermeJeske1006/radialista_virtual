@@ -155,12 +155,23 @@ def _consumir_callback_noticia_id(programa_id: int) -> int | None:
         return None
 
 
+ORIGENS_DE_FAIXA = frozenset({"musica", "efemeride"})
+
+
 def pipeline_tem_estoque(db: Session, programa_id: int) -> bool:
     """True quando ja' existe pelo menos um casamento (ver app.topics.matcher/reserva) pra este
     programa -- usado por app.live.router pra distinguir 'pipeline nunca rodou pra esta conta
     ainda' (mantem geracao livre, comportamento anterior, sem regressao) de 'pipeline ativo mas
     esgotado nesta sessao' (so' ai' faz sentido a cascata pra musica, ver ADR item 6)."""
-    return db.query(AssuntoPrograma.id).filter_by(programa_id=programa_id).first() is not None
+    # Assunto de faixa não conta: ele nunca é sorteado (ver ORIGENS_DE_FAIXA), então um banco só com eles não pode
+    # transformar todo comentário em música; o comentário segue livre, ancorado na faixa anterior pelo histórico.
+    return (
+        db.query(AssuntoPrograma.id)
+        .join(Assunto, Assunto.id == AssuntoPrograma.assunto_id)
+        .filter(AssuntoPrograma.programa_id == programa_id, Assunto.origem.notin_(ORIGENS_DE_FAIXA))
+        .first()
+        is not None
+    )
 
 
 def _candidatos(db: Session, programa_id: int) -> list[tuple[AssuntoPrograma, Assunto]]:
@@ -214,6 +225,11 @@ def proximo_assunto(db: Session, programa: Programa) -> AssuntoConversa | None:
     avaliados = []
     for assunto_programa, assunto in candidatos:
         if decisoes.get(assunto.id) == "descartado":
+            continue
+        if assunto.origem in ORIGENS_DE_FAIXA:
+            # Assunto derivado de UMA faixa só serve logo depois dela (callback_musica acima). Sorteado do banco
+            # ele comentava outra música (30/11: comentário sobre a-ha depois de Cyndi Lauper e de Tim Maia) e a
+            # efeméride usava o ano de upload do vídeo como ano de lançamento ("Take on Me, lançada em 2014").
             continue
         if assunto.origem == "ouvinte" and assunto.origem_ref_id is not None and assunto.id not in aprovados:
             continue

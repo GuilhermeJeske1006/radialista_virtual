@@ -27,6 +27,7 @@ from app.live.orcamento import OrcamentoFala
 from app.live.validacao_fala import (
     CHECAGENS_POS_GERACAO,
     Violacao,
+    checar_duracao_minima,
     checar_musicas,
     confirmada,
     corrigir,
@@ -133,6 +134,32 @@ def test_fase_pre_so_quando_a_citada_nao_vai_tocar():
         in violacoes[0].instrucao_retry
     sem_faixa = checar_musicas(texto, _ctx(None, resolvido=False, resolve_citadas=False))
     assert sem_faixa[0].instrucao_retry.endswith("Não cite música pelo nome.")
+
+
+def _curado(ctx):
+    ctx.programa.perfil_programacao = "musical_curado"
+    return ctx
+
+
+def test_minimo_so_vira_reescrita_no_musical_curado():
+    """Nos demais formatos o mínimo é meta do prompt; reescrever custaria uma chamada de LLM extra por fala curta."""
+    ctx = _ctx(categoria="musica", orcamento=OrcamentoFala(8, 12, 15, 35, "formato", True))
+    ctx.programa.perfil_programacao = "musical_adulto"
+    assert validar("Manda ver!", ctx, "pre") == []
+
+
+def test_fala_curta_demais_entra_na_reescrita_pre():
+    ctx = _curado(_ctx(categoria="musica", orcamento=OrcamentoFala(8, 12, 15, 35, "formato", True)))
+    violacoes = checar_duracao_minima("Manda ver!", ctx)
+    assert [v.regra for v in violacoes] == ["fala_abaixo_do_minimo"]
+    assert "pelo menos 8 segundos" in violacoes[0].instrucao_retry
+    assert [v.regra for v in validar("Manda ver!", ctx, "pre")] == ["fala_abaixo_do_minimo"]
+    assert validar("Manda ver!", ctx, "final") == []
+
+
+def test_fala_no_minimo_nao_pede_reescrita():
+    ctx = _ctx(categoria="musica", orcamento=OrcamentoFala(3, 8, 15, 35, "formato", True))
+    assert checar_duracao_minima("Agora, Rua das Acácias, com Duo Estrada Velha.", ctx) == []
 
 
 # ---------------------------------------------------------------------------------------------

@@ -396,7 +396,9 @@ MUSICAL_CURADO = replace(
              "abertura": "Apresente locutor, rádio e a seleção musical; sem pesquisa, lista de locais ou pergunta.",
              "retomada": "Acolha quem chegou e identifique o programa em uma frase, sem reabrir o programa.",
              "identificacao": "Diga somente rádio, frequência e nome do programa; uma frase.",
-             "musica": "Diga artista e título da faixa confirmada; não acrescente curiosidade nem convite.",
+             "musica": "Diga artista e título da faixa confirmada e acrescente UMA frase que situe o ouvinte: um fato verificado "
+                       "(só se constar dos fatos verificados) ou o que a música faz sentir ou perceber. Nunca "
+                       "devolva só artista e título, nem um bordão solto ('Manda ver!'); sem convite à participação.",
              "comentario": "Uma curiosidade com fonte ou uma observação musical breve; depois volte à música.",
              "encerramento": "Agradeça, identifique a rádio e despeça-se; não faça outro resumo do programa."},
 )

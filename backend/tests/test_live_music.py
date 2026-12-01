@@ -78,6 +78,21 @@ def test_buscar_musica_prioriza_canal_oficial_topic(monkeypatch):
     assert resultado.canal == "Artista - Topic"
 
 
+def test_buscar_musica_prefere_audio_oficial_a_videoclipe(monkeypatch):
+    monkeypatch.setattr(settings, "youtube_api_key", "fake-key")
+    itens = [
+        _item("clipe", "Artista - Minha Música (Official Music Video)", "ArtistaVEVO"),
+        _item("audio", "Artista - Minha Música (Official Audio)", "ArtistaVEVO"),
+    ]
+    consultas = []
+    monkeypatch.setattr("app.live.music._buscar_itens", lambda query: consultas.append(query) or itens)
+    monkeypatch.setattr("app.live.music._buscar_duracoes", lambda ids: {})
+
+    resultado = buscar_musica("Artista - Minha Música")
+    assert resultado.video_id == "audio"
+    assert consultas[0].endswith("official audio")
+
+
 def test_buscar_musica_ignora_bloqueados(monkeypatch):
     monkeypatch.setattr(settings, "youtube_api_key", "fake-key")
     itens = [
@@ -560,9 +575,43 @@ def test_busca_geral_so_roda_quando_a_de_estudio_nao_resolve(monkeypatch):
 
     def _itens(query):
         consultas.append(query)
-        return [_item("ok1", "Evidencias", "Chitaozinho - Topic")] if query.endswith("estúdio") else []
+        return [_item("ok1", "Evidencias", "Chitaozinho - Topic")] if query.endswith("official audio") else []
 
     monkeypatch.setattr("app.live.music._buscar_itens", _itens)
     monkeypatch.setattr("app.live.music._buscar_duracoes", lambda ids: {v: 240 for v in ids})
     assert buscar_musica("evidencias").video_id == "ok1"
-    assert consultas == ["evidencias estúdio"]  # 1 search.list (100 unidades) em vez de 2
+    assert consultas == ["evidencias official audio"]  # 1 search.list (100 unidades) em vez de 2
+
+
+def test_upload_de_duracao_atipica_perde_para_gravacao_normal_da_mesma_obra(monkeypatch):
+    """30/11: Hot Stuff foi ao ar com 6m48s (clipe/versão estendida) enquanto as demais gravações tinham ~3m50s."""
+    monkeypatch.setattr(settings, "youtube_api_key", "fake-key")
+    itens = [
+        _item("longo", "Donna Summer - Hot Stuff (Official Video)", "Canal A"),
+        _item("a", "Donna Summer - Hot Stuff", "Canal B"),
+        _item("b", "Hot Stuff - Donna Summer (Lyrics)", "Canal C"),
+        _item("c", "Donna Summer - Hot Stuff (Audio)", "Canal D"),
+    ]
+    monkeypatch.setattr("app.live.music._buscar_itens", lambda query: itens)
+    monkeypatch.setattr("app.live.music._buscar_duracoes",
+                        lambda ids: {"longo": 408, "a": 232, "b": 236, "c": 230})
+
+    resultado = buscar_musica("Donna Summer - Hot Stuff")
+    assert resultado.video_id != "longo"
+
+
+def test_unica_gravacao_longa_ainda_toca_sem_referencia_de_duracao(monkeypatch):
+    monkeypatch.setattr(settings, "youtube_api_key", "fake-key")
+    itens = [_item("longo", "Donna Summer - Hot Stuff", "Canal A")]
+    monkeypatch.setattr("app.live.music._buscar_itens", lambda query: itens)
+    monkeypatch.setattr("app.live.music._buscar_duracoes", lambda ids: {"longo": 408})
+
+    assert buscar_musica("Donna Summer - Hot Stuff").video_id == "longo"
+
+
+def test_duracao_atipica_usa_margem_absoluta_e_relativa():
+    from app.live.music import duracao_atipica, mediana_de_duracoes
+
+    assert mediana_de_duracoes([230, 408]) is None
+    assert mediana_de_duracoes([408, 232, 236]) == 236
+    assert duracao_atipica(408, 236) and not duracao_atipica(250, 236) and not duracao_atipica(300, None)

@@ -134,9 +134,10 @@ def modelo_da_fala(categoria: str) -> str | None:
     return None
 
 
-def _gerar_falas_bloco(ctx, mensagem: str, system: str, portas: PortasEmissao) -> tuple[list[FalaItem], str]:
+def _gerar_falas_bloco(ctx, mensagem: str, system: str, portas: PortasEmissao, *,
+                       permitir_modelo_economico: bool = True) -> tuple[list[FalaItem], str]:
     if not ctx.multi_voz:
-        modelo = modelo_da_fala(ctx.categoria)
+        modelo = modelo_da_fala(ctx.categoria) if permitir_modelo_economico else None
         if modelo:
             return [], _limpar_fala(portas.gerar_resposta(system, mensagem, model=modelo))
         return [], _limpar_fala(portas.gerar_resposta(system, mensagem))
@@ -246,8 +247,13 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
         if motivos.instrucoes_extras:
             logger.info("live_fala_revisada motivo=validacao request_id=%s programa_id=%s tipo=%s violacoes=%s",
                         ctx.request_id, programa.id, tipo, len(motivos.instrucoes_extras))
-        falas_bloco, fala = _gerar_falas_bloco(ctx, prompt.mensagem, prompt_revisao(ctx, prompt, fala, motivos),
-                                               portas)
+        # A economia vale para a primeira tentativa. Se ela falhou em duração, contexto,
+        # repetição ou alguma regra editorial, a única reescrita sobe para o modelo principal;
+        # repetir a mesma chamada econômica preservava justamente o defeito que motivou o retry.
+        falas_bloco, fala = _gerar_falas_bloco(
+            ctx, prompt.mensagem, prompt_revisao(ctx, prompt, fala, motivos), portas,
+            permitir_modelo_economico=False,
+        )
         if limite_palavras is not None and contar_palavras(fala) > limite_palavras:
             logger.warning("live_orcamento_excedido programa_id=%s tipo=%s palavras=%s limite=%s",
                            programa.id, tipo, contar_palavras(fala), limite_palavras)
@@ -257,13 +263,13 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
             logger.warning("live_noticia_sem_atribuicao_apos_retry programa_id=%s tipo=%s", programa.id, tipo)
 
     if curado_ativo(programa):
-        from app.live.musical_curado import restringir_fatos
+        from app.live.musical_curado import contexto_de_fatos, restringir_fatos
         if falas_bloco:
             for item in falas_bloco:
-                item.texto = restringir_fatos(item.texto, ctx.memoria.historico, programa.nome)
+                item.texto = restringir_fatos(item.texto, contexto_de_fatos(ctx), programa.nome)
             fala = " ".join(item.texto for item in falas_bloco)
         else:
-            fala = restringir_fatos(fala, ctx.memoria.historico, programa.nome)
+            fala = restringir_fatos(fala, contexto_de_fatos(ctx), programa.nome)
         if categoria == "musica" and ctx.musica.confirmada is not None and not falas_bloco:
             faixa = ctx.musica.confirmada
             if _sem_acento(faixa.titulo.lower()) not in _sem_acento(fala.lower()):

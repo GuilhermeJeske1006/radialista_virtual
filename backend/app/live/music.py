@@ -271,6 +271,45 @@ def _eh_canal_oficial(canal: str) -> bool:
     canal_lower = canal.lower()
     return canal_lower.endswith("- topic") or "vevo" in canal_lower
 
+
+# Videoclipe com cena falada, dueto de abertura ou versão estendida passa de longe da duração das outras gravações da
+# mesma obra (30/11: Hot Stuff com 6m48s, Girls Just Want to Have Fun com 4m39s). Sem análise de áudio no servidor
+# (yt-dlp bloqueado) a duração relativa é o único sinal disponível: o upload atípico só é evitado quando existe
+# outra gravação da obra no resultado; nunca é bloqueio duro.
+_MARGEM_DURACAO_ATIPICA_S = 25
+_MARGEM_DURACAO_ATIPICA_PCT = 0.10
+
+
+def mediana_de_duracoes(duracoes: list[int]) -> int | None:
+    """Mediana de pelo menos 3 durações (com menos, não há consenso sobre a duração normal da obra)."""
+    if len(duracoes) < 3:
+        return None
+    ordenadas = sorted(duracoes)
+    return ordenadas[len(ordenadas) // 2]
+
+
+def duracao_atipica(duracao: int, referencia: int | None) -> bool:
+    return referencia is not None and duracao > referencia + max(
+        _MARGEM_DURACAO_ATIPICA_S, referencia * _MARGEM_DURACAO_ATIPICA_PCT)
+
+
+def _prioridade_audio_limpo(titulo: str, canal: str) -> int:
+    """Prefere faixa de áudio a videoclipe, preservando a ordem da busca nos empates.
+
+    Um canal Topic normalmente entrega a gravação limpa. Já um ``official music video``
+    pode ter cenas faladas no começo, no fim ou no meio, onde corte por silêncio não é
+    confiável. A obra/artista continuam sendo validados pelas regras existentes; este
+    valor só desempata uploads oficiais da mesma faixa.
+    """
+    texto = _sem_acento(f"{titulo} {canal}".lower())
+    if canal.lower().endswith("- topic"):
+        return 0
+    if any(termo in texto for termo in ("official audio", "audio oficial", "lyric video", "lyrics", "visualizer")):
+        return 1
+    if any(termo in texto for termo in ("official music video", "music video", "clipe oficial")):
+        return 3
+    return 2
+
 # Versao "ao vivo" costuma abrir com fala/banter do artista antes da musica comecar --
 # pula alguns segundos fixos pra reduzir chance de comecar no meio da fala.
 SEGUNDOS_PULAR_AO_VIVO = 15
@@ -583,14 +622,29 @@ def buscar_musica(
             if not respeitar_duracao:
                 return False
             duracao = duracoes.get(video_id)
-            return duracao is not None and duracao > duracao_max_segundos
+            if duracao is not None and duracao > duracao_max_segundos:
+                return True
+            return duracao is not None and duracao_atipica(duracao, referencia_de_duracao())
+
+        referencia: list[int | None] = []
+
+        def referencia_de_duracao() -> int | None:
+            # Mediana da duração das gravações que passam na identidade da obra neste resultado de busca.
+            if not referencia:
+                validas = [duracoes[i["id"]["videoId"]] for i in itens
+                           if i["id"]["videoId"] in duracoes and duracoes[i["id"]["videoId"]] >= _DURACAO_MIN_SEGUNDOS
+                           and not identidade_invalida(i["snippet"]["title"], i["snippet"]["channelTitle"])]
+                referencia.append(mediana_de_duracoes(validas))
+            return referencia[0]
 
         # 1a passada: canal oficial (auto-gerado "- Topic" ou VEVO) so' publica
         # faixa em si na maioria dos casos -- pula blocklist de reacao/historia/
         # tutorial, mas NAO pula coletanea/top-n: selo tambem publica playlist/
         # mix inteiro no canal oficial (ex: "Verao Brasil 2026 ... So Hits"),
         # so' respeita bloqueados/repeticao/duracao/coletanea.
-        for item in itens:
+        for item in sorted(itens, key=lambda item: _prioridade_audio_limpo(
+            item["snippet"]["title"], item["snippet"]["channelTitle"]
+        )):
             titulo = item["snippet"]["title"]
             canal = item["snippet"]["channelTitle"]
             video_id = item["id"]["videoId"]
@@ -619,7 +673,9 @@ def buscar_musica(
             # abaixo, que aceita qualquer canal como ultimo recurso).
             return None
 
-        for item in itens:
+        for item in sorted(itens, key=lambda item: _prioridade_audio_limpo(
+            item["snippet"]["title"], item["snippet"]["channelTitle"]
+        )):
             titulo = item["snippet"]["title"]
             canal = item["snippet"]["channelTitle"]
             video_id = item["id"]["videoId"]
@@ -663,7 +719,9 @@ def buscar_musica(
 
     # Economia de cota (100 unidades por search.list): a busca geral só roda se a de estúdio não
     # resolver nenhuma combinação estrita; antes eram 2 buscas por resolução.
-    itens_estudio = _buscar_itens(f"{query} estúdio")
+    # A mesma chamada de busca, orientada a upload de áudio limpo. Se não houver,
+    # a busca geral abaixo continua aceitando a versão de estúdio válida disponível.
+    itens_estudio = _buscar_itens(f"{query} official audio")
     duracoes = _buscar_duracoes([item["id"]["videoId"] for item in itens_estudio])
     _geral: list[dict] | None = None
 

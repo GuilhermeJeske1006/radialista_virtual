@@ -3,7 +3,7 @@
 // + HTMLMediaElement real pra fechar o ciclo de reproducao -- fora de escopo aqui; a validacao
 // desses fluxos ficou por conta dos testes ao vivo manuais desta sessao (backend real + browser).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { programaNoAr, segundosParaInicio } from "../useLiveEngine";
+import { deveManterFundoAteFim, iniciadoNaGrade, programaNoAr, segundosParaFim, segundosParaInicio } from "../useLiveEngine";
 import { PROGRAMA_VAZIO, Programa } from "../../lib/types";
 
 // 2026-09-08 = terca-feira, 2026-09-12 = sabado (ver comentario abaixo) -- confirmado via
@@ -93,14 +93,14 @@ describe("programaNoAr", () => {
     expect(programaNoAr(p, "UTC")).toBe(false);
   });
 
-  it("inclusivo nas duas pontas do horario", () => {
+  it("inclui o início e exclui o fim para o corte ser pontual", () => {
     vi.setSystemTime(new Date(SABADO_10H_UTC)); // exatamente 10:00:00 UTC
     expect(
       programaNoAr(programa({ ativo: true, dias_semana: [5], horario_inicio: "10:00:00", horario_fim: "13:00:00" }), "UTC")
     ).toBe(true);
     expect(
       programaNoAr(programa({ ativo: true, dias_semana: [5], horario_inicio: "07:00:00", horario_fim: "10:00:00" }), "UTC")
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("janela que cruza a meia-noite (ex.: programa noturno 22h-02h)", () => {
@@ -112,6 +112,24 @@ describe("programaNoAr", () => {
     // 12:00 UTC de sabado -- fora da janela 22h-02h
     vi.setSystemTime(new Date(SABADO_10H_UTC));
     expect(programaNoAr(p, "UTC")).toBe(false);
+  });
+});
+
+describe("deveManterFundoAteFim", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("mantém a cama depois do encerramento agendado enquanto ainda falta horário", () => {
+    vi.setSystemTime(new Date(SABADO_10H_UTC));
+    const p = programa({ ativo: true, dias_semana: [5], horario_inicio: "07:00:00", horario_fim: "10:05:00" });
+    expect(deveManterFundoAteFim(true, p, "UTC")).toBe(true);
+  });
+
+  it("não segura transmissão manual nem passa do horário final", () => {
+    vi.setSystemTime(new Date(SABADO_10H_UTC));
+    const p = programa({ ativo: true, dias_semana: [5], horario_inicio: "07:00:00", horario_fim: "10:00:00" });
+    expect(deveManterFundoAteFim(false, p, "UTC")).toBe(false);
+    expect(deveManterFundoAteFim(true, p, "UTC")).toBe(false);
   });
 });
 
@@ -152,5 +170,34 @@ describe("segundosParaInicio", () => {
     vi.setSystemTime(new Date(TERCA_12H_UTC));
     const p = programa({ ativo: true, dias_semana: [], data_especifica: "2026-09-09", horario_inicio: "12:05:00", horario_fim: "13:00:00" });
     expect(segundosParaInicio(p, "UTC")).toBe(null);
+  });
+});
+
+
+describe("iniciadoNaGrade e segundosParaFim", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("início manual dentro da janela do programa conta como da grade (30/11: painel aberto às 12:57)", () => {
+    vi.setSystemTime(new Date(SABADO_10H_UTC));
+    const p = programa({ ativo: true, dias_semana: [5], horario_inicio: "09:00:00", horario_fim: "11:00:00" });
+    expect(iniciadoNaGrade(false, p, "UTC")).toBe(true);
+    expect(deveManterFundoAteFim(iniciadoNaGrade(false, p, "UTC"), p, "UTC")).toBe(true);
+  });
+
+  it("início manual fora da janela (teste, demo, plantão) continua manual", () => {
+    vi.setSystemTime(new Date(SABADO_10H_UTC));
+    const p = programa({ ativo: true, dias_semana: [5], horario_inicio: "13:00:00", horario_fim: "14:00:00" });
+    expect(iniciadoNaGrade(false, p, "UTC")).toBe(false);
+    expect(iniciadoNaGrade(true, p, "UTC")).toBe(true);
+    expect(iniciadoNaGrade(false, null, null)).toBe(false);
+  });
+
+  it("segundosParaFim conta até o horario_fim e é null fora da janela", () => {
+    vi.setSystemTime(new Date(SABADO_10H_UTC));
+    const dentro = programa({ ativo: true, dias_semana: [5], horario_inicio: "09:00:00", horario_fim: "10:00:30" });
+    expect(segundosParaFim(dentro, "UTC")).toBe(30);
+    const fora = programa({ ativo: true, dias_semana: [5], horario_inicio: "07:00:00", horario_fim: "10:00:00" });
+    expect(segundosParaFim(fora, "UTC")).toBeNull();
   });
 });

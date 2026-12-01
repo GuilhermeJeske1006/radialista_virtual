@@ -99,9 +99,15 @@ function horarioParaSegundos(horario: string): number {
   return h * 3600 + m * 60 + (s || 0);
 }
 
+// Duração do fade-out da cama musical que cobre o fim do programa até a hora cheia.
+const FADE_FIM_PROGRAMA_S = 2;
+
 function dentroDaJanela(segundosAgora: number, inicioSeg: number, fimSeg: number): boolean {
-  if (inicioSeg <= fimSeg) return segundosAgora >= inicioSeg && segundosAgora <= fimSeg;
-  return segundosAgora >= inicioSeg || segundosAgora <= fimSeg;
+  // Janela semiaberta [inicio, fim): às 14:00:00 o programa das 12h–14h
+  // já terminou. Isso deixa o watchdog cortar a cama no segundo exato, não um
+  // segundo depois por considerar as duas pontas inclusivas.
+  if (inicioSeg <= fimSeg) return segundosAgora >= inicioSeg && segundosAgora < fimSeg;
+  return segundosAgora >= inicioSeg || segundosAgora < fimSeg;
 }
 
 function agoraNoFuso(timezone: string): { diaSemana: number; dataIso: string; segundosDoDia: number } {
@@ -135,6 +141,36 @@ export function programaNoAr(programa: Programa, timezone: string): boolean {
     return false;
   }
   return dentroDaJanela(segundosDoDia, horarioParaSegundos(programa.horario_inicio), horarioParaSegundos(programa.horario_fim));
+}
+
+// Segundos que faltam para o horario_fim com o programa no ar (null fora da janela). Serve ao fade de saída da
+// cama musical, que deve terminar junto com a hora cheia em vez de cortar seco.
+export function segundosParaFim(programa: Programa, timezone: string): number | null {
+  if (!programaNoAr(programa, timezone)) return null;
+  const { segundosDoDia } = agoraNoFuso(timezone);
+  let falta = horarioParaSegundos(programa.horario_fim) - segundosDoDia;
+  if (falta < 0) falta += 24 * 3600;
+  return falta;
+}
+
+// Uma transmissão ligada à mão DENTRO da janela do programa também obedece ao horário_fim: em 30/11/2026 o painel
+// foi aberto às 12:57 num programa das 12h às 14h e, por não ter sido "o agendamento" que ligou, o encerramento
+// terminou às 13:59:22 sem cama musical e sem corte pontual. Fora da janela (teste, demo, plantão) segue manual.
+export function iniciadoNaGrade(
+  peloAgendamento: boolean,
+  programa: Programa | null,
+  timezone: string | null,
+): boolean {
+  if (peloAgendamento) return true;
+  return Boolean(programa && timezone && programaNoAr(programa, timezone));
+}
+
+export function deveManterFundoAteFim(
+  iniciadoPeloAgendamento: boolean,
+  programa: Programa | null,
+  timezone: string | null,
+): boolean {
+  return Boolean(iniciadoPeloAgendamento && programa && timezone && programaNoAr(programa, timezone));
 }
 
 // Quanto falta (em segundos) pro horario_inicio de hoje, ou null se o programa nao entra
@@ -268,6 +304,8 @@ export function useLiveEngine() {
   // watchdog de corte olhava era "esta dentro do horario configurado agora", nao "foi a propria
   // grade que ligou isso".
   const iniciadoPeloAgendamentoRef = useRef(false);
+  // true depois que o fade final da cama musical começou (um disparo por transmissão).
+  const fadeFimIniciadoRef = useRef(false);
   const ytApiPromiseRef = useRef<Promise<void> | null>(null);
   const musicPlayerRef = useRef<any>(null);
   const musicApiProntaRef = useRef(false);
@@ -1929,8 +1967,17 @@ export function useLiveEngine() {
         }
         if (execucaoAtualRef.current !== minhaExecucao) return;
       }
-      // roteiro chegou perto do horario_fim do programa -- a fala de despedida
-      // ja foi ao ar, para a transmissao em vez de continuar o loop
+      // No início agendado, o encerramento pode terminar alguns segundos/minutos
+      // antes do hard time. Não gera outro bloco e mantém somente a cama musical;
+      // o watchdog abaixo encerra no horário exato. Transmissão manual conserva o
+      // comportamento anterior e para logo depois da vinheta.
+      const selecionado = programasTodos.find((p) => p.id === programaIdRef.current) ?? null;
+      const radialistaDoSelecionado = radialistas.find((r) => r.id === selecionado?.radialistaId) ?? null;
+      if (deveManterFundoAteFim(
+        iniciadoPeloAgendamentoRef.current,
+        selecionado,
+        radialistaDoSelecionado?.timezone ?? null,
+      )) return;
       pausarPrograma();
       return;
     }
@@ -2048,7 +2095,14 @@ export function useLiveEngine() {
     // horario agendado tivesse ligado ela (ver verificarFimPontual/iniciadoPeloAgendamentoRef),
     // pausando sozinha ~1s depois fora do horario configurado do programa. So' o literal `true`
     // (passado explicitamente por selecionarPrograma) deve contar como "foi o agendamento".
-    iniciadoPeloAgendamentoRef.current = peloAgendamento === true;
+    const programaDaTransmissao = programasTodos.find((p) => p.id === programaIdRef.current) ?? null;
+    const radialistaDaTransmissao = radialistas.find((r) => r.id === programaDaTransmissao?.radialistaId) ?? null;
+    iniciadoPeloAgendamentoRef.current = iniciadoNaGrade(
+      peloAgendamento === true,
+      programaDaTransmissao,
+      radialistaDaTransmissao?.timezone ?? null,
+    );
+    fadeFimIniciadoRef.current = false;
     programaAtivoRef.current = true;
     setProgramaAtivo(true);
     gravacaoBlobsRef.current = [];
@@ -2274,6 +2328,13 @@ export function useLiveEngine() {
       if (!selecionado || !radialistaDoSelecionado) return;
       if (!programaNoAr(selecionado, radialistaDoSelecionado.timezone)) {
         pausarPrograma();
+        return;
+      }
+      // A cama que segura o programa até a hora cheia some em fade nos últimos segundos, não em corte seco.
+      const falta = segundosParaFim(selecionado, radialistaDoSelecionado.timezone);
+      if (falta !== null && falta <= FADE_FIM_PROGRAMA_S && bgProntoRef.current && !fadeFimIniciadoRef.current) {
+        fadeFimIniciadoRef.current = true;
+        fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, 0, FADE_FIM_PROGRAMA_S * 1000);
       }
     }
 
