@@ -1,6 +1,6 @@
 {
   "nome": "Flashback piloto",
-  "descricao": "Blocos musicais de cerca de 6 a 12 min, 8 entradas de locutor por hora (2 de participação).",
+  "descricao": "Blocos musicais de cerca de 5 a 6 min e 10 pontos de entrada por hora: 8 falas e 2 identificações (vinheta quando houver).",
   "fonte": "docs/plano-execucao-flashback.md item 6",
   "hipotese": true,
   "nota": "Só o fim do programa é hard time: a música atravessa a virada da hora. Sem janelas comerciais; para programa com patrocinador, acrescentar eventos 'intervalo'. Ajustar pela duração medida no piloto.",
@@ -20,8 +20,24 @@
       {
         "inicio_s": 40,
         "tipo": "musica",
-        "duracao_s": 700,
-        "rotulo": "Sequência musical 1",
+        "duracao_s": 350,
+        "rotulo": "Sequência musical 1a",
+        "natureza": "ajustavel",
+        "hard_time": false
+      },
+      {
+        "inicio_s": 390,
+        "tipo": "curadoria",
+        "duracao_s": 35,
+        "rotulo": "Curiosidade verificada ou clima",
+        "natureza": "ajustavel",
+        "hard_time": false
+      },
+      {
+        "inicio_s": 425,
+        "tipo": "musica",
+        "duracao_s": 315,
+        "rotulo": "Sequência musical 1b",
         "natureza": "ajustavel",
         "hard_time": false
       },
@@ -68,8 +84,24 @@
       {
         "inicio_s": 1515,
         "tipo": "musica",
-        "duracao_s": 700,
-        "rotulo": "Sequência musical 3",
+        "duracao_s": 350,
+        "rotulo": "Sequência musical 3a",
+        "natureza": "ajustavel",
+        "hard_time": false
+      },
+      {
+        "inicio_s": 1865,
+        "tipo": "curadoria",
+        "duracao_s": 35,
+        "rotulo": "Curiosidade verificada ou clima",
+        "natureza": "ajustavel",
+        "hard_time": false
+      },
+      {
+        "inicio_s": 1900,
+        "tipo": "musica",
+        "duracao_s": 315,
+        "rotulo": "Sequência musical 3b",
         "natureza": "ajustavel",
         "hard_time": false
       },

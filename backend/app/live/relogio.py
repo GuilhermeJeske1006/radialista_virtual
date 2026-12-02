@@ -687,8 +687,11 @@ class _Decisao:
             pecas.append((f"{etapa.chave}:fala:retomada", "fala", ("retomada", "retomada", False)))
         elif tipo == "identificacao":
             if self.pecas.vinhetas_passagem:
-                pecas.append((f"{etapa.chave}:vinheta:{self.pecas.vinhetas_passagem[0].id}", "vinheta",
-                              self.pecas.vinhetas_passagem[0]))
+                # Alterna entre as vinhetas de passagem. Depende só do espelho, então a mesma etapa devolve sempre a
+                # mesma peça (a chave de "já executada" leva o id dela).
+                anteriores = sum(1 for e in self.espelho if e.tipo_efetivo == "identificacao" and e.inicio < etapa.inicio)
+                vinheta = self.pecas.vinhetas_passagem[anteriores % len(self.pecas.vinhetas_passagem)]
+                pecas.append((f"{etapa.chave}:vinheta:{vinheta.id}", "vinheta", vinheta))
             else:
                 pecas.append((f"{etapa.chave}:fala:identificacao", "fala", ("identificacao", "passagem", False)))
         elif tipo == "manchetes":

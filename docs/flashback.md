@@ -61,7 +61,7 @@ Os comandos abaixo rodam dentro do contêiner do backend. Sem `--aplicar`, os co
 # Antes do piloto: o que falta no catálogo (somente leitura, sem consultar o YouTube).
 python -m app.live.validar_catalogo --programa-id 3
 
-# Relógio piloto (8 entradas fixas por hora). A saída traz a chave do backup.
+# Relógio piloto (8 a 10 falas por hora). A saída traz a chave do backup.
 python -m app.live.configurar_flashback --account-id 1 --programa-id 3 \
   --relogio app/live/relogios_piloto/flashback.json --aplicar
 

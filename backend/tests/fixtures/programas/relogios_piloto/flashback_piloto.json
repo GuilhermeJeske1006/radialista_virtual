@@ -17,8 +17,26 @@
     {
       "inicio_s": 40,
       "tipo": "musica",
-      "duracao_s": 700,
-      "rotulo": "Sequência musical 1",
+      "duracao_s": 350,
+      "rotulo": "Sequência musical 1a",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 390,
+      "tipo": "curadoria",
+      "duracao_s": 35,
+      "rotulo": "Curiosidade verificada ou clima",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 425,
+      "tipo": "musica",
+      "duracao_s": 315,
+      "rotulo": "Sequência musical 1b",
       "natureza": "ajustavel",
       "hard_time": false,
       "grupo": "musica"
@@ -71,8 +89,26 @@
     {
       "inicio_s": 1515,
       "tipo": "musica",
-      "duracao_s": 700,
-      "rotulo": "Sequência musical 3",
+      "duracao_s": 350,
+      "rotulo": "Sequência musical 3a",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 1865,
+      "tipo": "curadoria",
+      "duracao_s": 35,
+      "rotulo": "Curiosidade verificada ou clima",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 1900,
+      "tipo": "musica",
+      "duracao_s": 315,
+      "rotulo": "Sequência musical 3b",
       "natureza": "ajustavel",
       "hard_time": false,
       "grupo": "musica"

@@ -2,6 +2,8 @@
 
 Cobre o que dá para medir sem áudio real: cadência de locução contra a configuração sem relógio, passagem das 14h,
 voz mais lenta que a estimada (atraso) e faixas indisponíveis."""
+import json
+
 import pytest
 
 from scripts.simulacao.fixtures import DIR_FIXTURES, carregar_catalogo
@@ -49,3 +51,17 @@ def test_piloto_com_faixas_indisponiveis(monkeypatch):
     monkeypatch.setattr("scripts.simular_hora.carregar_catalogo", com_falhas)
     r = _rodar().resumo
     assert r["hard_times_perdidos"] == 0 and r["encerramento_no_ar"] and r["estouro_fim_programa_s"] == 0
+
+
+def test_piloto_alterna_as_vinhetas_de_passagem(tmp_path):
+    dados = json.loads(CENARIO.read_text(encoding="utf-8"))
+    dados["vinhetas"] += [{"papel": "passagem", "texto": f"Identificação número {n}.", "duracao_s": 8,
+                           "com_audio": True} for n in (2, 3)]
+    cenario = tmp_path / "cenario.json"
+    cenario.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    resultado = simular(cenario, formato="musical_curado", modelo_voz="eleven_v4", tts="duble", wpm_real=145,
+                        relogio=RELOGIO, relogio_backend="fixture")
+    passagens = [e["texto"] for e in resultado.as_run["eventos"]
+                 if e["tipo"] == "vinheta" and ("Liga o rádio" in e["texto"] or "número" in e["texto"])]
+    assert len(set(passagens)) == 3
+    assert all(a != b for a, b in zip(passagens, passagens[1:]))

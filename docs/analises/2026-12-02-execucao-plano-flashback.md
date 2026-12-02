@@ -32,18 +32,18 @@ push ou deploy. Nenhuma chamada paga a LLM ou voz foi feita, e nada foi alterado
 
 ## Simulação de duas horas
 
-Catálogo e rádio fictícios, voz e LLM dublês. Mede a mecânica, não a qualidade do texto ou do som. Três sementes.
+Catálogo e rádio fictícios, voz e LLM dublês, com uma vinheta de passagem gravada, como o programa em produção. Mede a
+mecânica, não a qualidade do texto ou do som. Três sementes no piloto.
 
 | Medida | Sem relógio (configuração atual) | Relógio piloto |
 | --- | --- | --- |
-| Entradas de locutor, 1ª hora | 20 | 8 |
-| Entradas de locutor, 2ª hora | 21 a 22 | 11 |
+| Falas do locutor por hora | 20 a 22 | 8 a 10 |
 | Faixas em 2 h | 25 | 27 |
 | Hard times perdidos | 0 | 0 |
-| Fim da última fala antes das 14h (a cama musical cobre) | 53 a 138 s | 99 a 124 s |
+| Fim da última fala antes das 14h | 53 a 138 s | 3 a 8 s |
 
-Na segunda hora, os três minutos finais juntam falas seguidas quando nenhuma faixa cabe antes do encerramento. O
-relógio piloto não tem janelas comerciais: com patrocinador, é preciso acrescentar eventos `intervalo`.
+A base sem relógio foi medida sem a vinheta de passagem. Identificações saem como vinheta e se alternam entre as
+ativas. O relógio piloto não tem janelas comerciais: com patrocinador, é preciso acrescentar eventos `intervalo`.
 
 Os testes automáticos cobrem também voz mais lenta e mais rápida que a estimada e uma em cada cinco faixas
 indisponível: em nenhum caso houve hard time perdido ou estouro do fim.
