@@ -272,7 +272,18 @@ def test_restringir_fatos_nao_deixa_fragmento_depois_de_frase_removida():
 
 def test_reserva_sem_obras_repetidas():
     chaves = [(flashback.normalizar(a), flashback.normalizar(t)) for a, t in flashback.RESERVA]
-    assert len(chaves) == len(set(chaves)) and len(chaves) >= 100
+    assert len(chaves) == len(set(chaves)) and len(chaves) >= 590  # ~um mês de programa de 2h sem repetir
+
+
+def test_reserva_sem_titulos_que_o_ao_vivo_confunde():
+    """Título igual ou contido em outro conta como "já tocada" e tiraria a outra obra do sorteio."""
+    from app.live.music import _titulo_normalizado, titulo_ja_tocado
+    from app.live import reserva_ampliada
+    novas = [linha.split(" - ", 1)[1] for linha in reserva_ampliada.OBRAS.strip().splitlines()]
+    usados = {_titulo_normalizado(t) for _, t in flashback.RESERVA[:-len(novas)]}
+    for titulo in novas:
+        assert not titulo_ja_tocado(titulo, usados), titulo
+        usados.add(_titulo_normalizado(titulo))
 
 
 def test_rotacao_poe_nunca_tocadas_primeiro_e_depois_a_mais_antiga():

@@ -7,6 +7,7 @@ from app.config.redis_client import redis_sessao as redis_client  # estado de se
 from app.feriados import feriado_nacional_do_dia
 from app.live.bancada import instrucao_de_turnos
 from app.live.formatos import formato_do_programa
+from app.live.musical_curado import repertorio_para_prompt
 from app.localizacao import bairro_da_sede, bairros_cadastrados, mesmo_bairro
 from app.models.account import Account
 from app.models.programa import Programa
@@ -248,7 +249,7 @@ def montar_system_prompt(
     persona = persona_ou_none(getattr(programa, "persona", None))
     topicos = lista_ou(programa.topicos_permitidos, "assuntos gerais da rádio")
     generos = lista_ou(programa.generos_musicais, "perfil musical geral da rádio")
-    musicas = lista_ou(programa.musicas_permitidas, "sem lista fixa de músicas")
+    musicas = repertorio_para_prompt(programa)
     assuntos = lista_ou(programa.assuntos_ao_vivo, topicos)
     noticias = lista_ou(programa.tipos_noticias, "notícias alinhadas aos temas permitidos")
     fontes_noticias = lista_ou(programa.fontes_noticias, "fontes confiáveis informadas pela rádio")

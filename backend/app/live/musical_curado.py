@@ -5,6 +5,7 @@ Sem rede nem efeitos colaterais. O formato vale para qualquer programa musical: 
 """
 import re
 
+from app.live import reserva_ampliada
 from app.live.identidade_musical import normalizar
 
 ID = "musical_curado"
@@ -164,7 +165,7 @@ RESERVA = (
     ("Zé Ramalho", "Chão de Giz"),
     ("Zé Ramalho", "Admirável Gado Novo"),
     ("Roupa Nova", "Dona"),
-)
+) + tuple(tuple(linha.split(" - ", 1)) for linha in reserva_ampliada.OBRAS.strip().splitlines())
 
 # Fatos editoriais mínimos, com procedência. Não se derivam histórias do ano de
 # publicação de um vídeo, nem se preenchem créditos por memória do modelo.
@@ -230,6 +231,32 @@ def repertorio_curado(programa) -> bool:
         return False
     return bool(getattr(programa, "musicas_permitidas", None)) \
         or getattr(programa, "perfil_programacao", "") == PERFIL_LEGADO_FLASHBACK
+
+
+# Acima disso a lista não vai inteira para o LLM: quem escolhe a faixa é o código, e centenas de obras em toda
+# chamada só custariam tokens.
+MAX_OBRAS_NO_PROMPT = 60
+
+
+def _repertorio_extenso(programa) -> bool:
+    return repertorio_curado(programa) and len(programa.musicas_permitidas or []) > MAX_OBRAS_NO_PROMPT
+
+
+def repertorio_para_prompt(programa) -> str:
+    """Texto do repertório no prompt do locutor."""
+    from app.util.texto import lista_ou
+    if _repertorio_extenso(programa):
+        return (f"repertório curado da rádio com {len(programa.musicas_permitidas)} obras; "
+                "a faixa de cada entrada vem confirmada nas informações")
+    return lista_ou(programa.musicas_permitidas, "sem lista fixa de músicas")
+
+
+def permitidos_para_classificar(programa) -> list[str]:
+    """Músicas ou artistas permitidos para o classificador de pedidos: com repertório extenso, só os artistas."""
+    obras = list(programa.musicas_permitidas or [])
+    if not _repertorio_extenso(programa):
+        return obras
+    return list(dict.fromkeys(obra.split(" - ", 1)[0] for obra in obras))
 
 
 def artista_da_faixa(titulo: str, canal: str) -> str:

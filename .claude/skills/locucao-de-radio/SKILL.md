@@ -42,7 +42,9 @@ O mínimo é conferido (`checar_duracao_minima`): fala curta demais vira reescri
   aleatório. Histórico = `MusicaHistorico` de **todos os programas da rádio** (`ROTACAO_DIAS`=30), reconhecendo a
   obra pelo título do vídeo ou canônico (`ultima_execucao`).
 - A duração só desempata dentro do terço mais "descansado" (`_JANELA_ROTACAO_MIN`), para não atropelar a rotação.
-- Reserva (`RESERVA`) tem 146 obras 1970–1999; programa com `musicas_permitidas` própria usa a lista dele. Para
+- Reserva (`RESERVA` + `app/live/reserva_ampliada.py`) tem 596 obras 1970–1999 (≈ um mês de programa de 2h);
+  acima de 60 obras o LLM recebe só o resumo (locutor) ou os artistas (classificador). Obra nova: conferir em catálogo.
+  Programa com `musicas_permitidas` própria usa a lista dele. Para
   um programa já configurado receber a reserva ampliada: `python -m app.live.configurar_flashback --aplicar`
   (muda dado de produção: pedir OK; backup automático).
 - Padrão de separação em rádio real: 4 a 8 h entre repetições de uma obra; aqui o ciclo fecha pelo tamanho do pool.

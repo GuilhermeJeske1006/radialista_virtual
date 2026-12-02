@@ -1,6 +1,7 @@
 import json
 import logging
 
+from app.live.musical_curado import permitidos_para_classificar
 from app.llm.client import gerar_classificacao
 from app.models.programa import Programa
 from app.models.radio_config import RadioConfig
@@ -42,7 +43,7 @@ def classificar_intencao(
     fallback "outro" (nao bloqueia nada, so' afeta o tom da reacao).
     """
     estilos_permitidos = list(
-        dict.fromkeys([*(programa.generos_musicais or []), *(programa.musicas_permitidas or [])])
+        dict.fromkeys([*(programa.generos_musicais or []), *permitidos_para_classificar(programa)])
     )
 
     system_prompt_linhas = [
