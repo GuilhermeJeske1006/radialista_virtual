@@ -37,8 +37,8 @@ def test_saida_resume_custo_por_hora(capsys):
 EDICAO = [
     "2026-12-02T15:00:00Z INFO:radialista.llm.custos:llm_consumo modelo=claude-sonnet-5-5 entrada=1000 saida=100 "
     "cache_write=0 cache_read=3000 usd=0.003300 conta=1 programa=3 funcionalidade=programa_ao_vivo operacao=a isenta=1 request_id=m1",
-    "2026-12-02T15:00:05Z INFO:radialista.tts:tts_consumo modelo=eleven_v4 caracteres=1000 usd=0.080000 enviados=990 "
-    "origem_unidades=cabecalho conta=1 programa=3 funcionalidade=locucao operacao=b isenta=1 request_id=r1",
+    "2026-12-02T15:00:05Z INFO:radialista.tts:tts_consumo modelo=eleven_v4 caracteres=1000 usd=0.080000 creditos_cabecalho=440 "
+    "conta=1 programa=3 funcionalidade=locucao operacao=b isenta=1 request_id=r1",
     "2026-12-02T15:01:00Z WARNING:radialista.llm.custos:llm_pendente modelo=claude-sonnet-5-5 motivo=APITimeoutError "
     "conta=1 programa=3 funcionalidade=programa_ao_vivo operacao=c isenta=1",
     "2026-12-02T15:02:00Z INFO:radialista.llm.custos:llm_consumo modelo=claude-haiku-4-5 entrada=100 saida=10 "
@@ -55,4 +55,4 @@ def test_edicao_isenta_mostra_custo_absorvido_pendentes_e_sem_atribuicao(capsys)
     assert "R$ 1.14/h" in saida
     assert "llm claude-sonnet-5-5 APITimeoutError: 1" in saida
     assert "sem programa atribuído no período (fora do total): US$ 0.0002" in saida
-    assert "origem das unidades: cabecalho 1" in saida and "8,35" not in saida
+    assert "cabeçalho, não entram no USD): 440" in saida and "8,35" not in saida

@@ -378,15 +378,15 @@ def _custo_sintese(payload: dict) -> float:
     return len(payload["text"]) / 1000 * tarifa
 
 
-def _registrar_consumo_voz(response, payload, unidades) -> None:
-    """Linha de consumo da voz: unidades cobradas (cabeçalho do provedor, senão o texto enviado), a origem delas e o
-    custo do provedor. O preço ao cliente sai da tarifa publicada, não daqui."""
+def _registrar_consumo_voz(response, payload) -> None:
+    """Linha de consumo da voz: caracteres enviados e o custo do provedor pelo preço de lista por caractere, mais o
+    valor do cabeçalho `character-cost` à parte. Em 02/12/2026 o cabeçalho veio ~0,44x (v4) e ~0,22x (v4 Turbo) dos
+    caracteres: é crédito do plano, não quantidade de texto. O preço ao cliente não sai daqui."""
     modelo = payload["model_id"]
-    cobrados = Decimal(str(unidades["caracteres"]))
-    origem = "cabecalho" if response.headers.get("character-cost") is not None else "enviado"
-    usd = float(cobrados) / 1000 * settings.ia_custo_tts.get(modelo, settings.ia_tarifas_tts[modelo])
-    logger.info("tts_consumo modelo=%s caracteres=%s usd=%.6f enviados=%s origem_unidades=%s %s request_id=%s",
-                modelo, cobrados, usd, len(payload["text"]), origem, origem_do_uso(),
+    enviados = len(payload["text"])
+    usd = enviados / 1000 * settings.ia_custo_tts.get(modelo, settings.ia_tarifas_tts[modelo])
+    logger.info("tts_consumo modelo=%s caracteres=%s usd=%.6f creditos_cabecalho=%s %s request_id=%s",
+                modelo, enviados, usd, response.headers.get("character-cost") or "-", origem_do_uso(),
                 response.headers.get("request-id") or "-")
 
 
@@ -472,9 +472,9 @@ def sintetizar_audio(
             response.raise_for_status()
             if not response.content:
                 raise HTTPException(502, "Provedor retornou áudio vazio")
-            unidades = unidades_sintese(response, payload)
-            concluir(reserva, unidades=unidades, entregue=None, request_id=response.headers.get("request-id"))
-            _registrar_consumo_voz(response, payload, unidades)
+            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
+                     request_id=response.headers.get("request-id"))
+            _registrar_consumo_voz(response, payload)
             return response.content
 
 
@@ -536,10 +536,9 @@ def sintetizar_audio_stream(
                                 yield parte
                             if not recebido:
                                 raise HTTPException(502, "Provedor retornou áudio vazio")
-                            unidades = unidades_sintese(response, payload)
-                            concluir(reserva, unidades=unidades, entregue=None,
+                            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
                                      request_id=response.headers.get("request-id"))
-                            _registrar_consumo_voz(response, payload, unidades)
+                            _registrar_consumo_voz(response, payload)
                             return
                 # Fecha conexão e libera a vaga antes de aguardar. Não repete
                 # após entregar bytes: poderia duplicar áudio e cobrança.

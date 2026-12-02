@@ -6,7 +6,8 @@
 Lê stdin. `--horas` é a duração do programa no período (padrão: do primeiro ao último log de consumo). `--programa`
 filtra pelas linhas atribuídas a ele (e mostra quanto ficou sem atribuição). Dois valores separados:
 
-- custo do provedor: o USD das linhas (voz em `settings.ia_custo_tts`, unidades cobradas pelo provedor);
+- custo do provedor: o USD das linhas (voz: caracteres enviados × `settings.ia_custo_tts`, preço de lista). Os
+  créditos do cabeçalho da ElevenLabs aparecem à parte, para conferir com a fatura;
 - preço ao cliente: 2 × (LLM + voz pela tarifa publicada, `--tarifa-voz`). Conta isenta paga zero e o custo aparece
   como absorvido.
 
@@ -22,7 +23,7 @@ LLM = re.compile(r"llm_consumo modelo=(?P<m>\S+) entrada=(?P<i>\d+) saida=(?P<o>
                  r"cache_read=(?P<cr>\d+) usd=(?P<usd>[\d.]+)")
 TTS = re.compile(r"tts_consumo modelo=(?P<m>\S+) caracteres=(?P<c>[\d.]+) usd=(?P<usd>[\d.]+)")
 PENDENTE = re.compile(r"(?P<tipo>llm|tts)_pendente modelo=(?P<m>\S+).*?motivo=(?P<motivo>\S+)")
-CAMPO = re.compile(r"\b(programa|funcionalidade|isenta|origem_unidades)=(\S+)")
+CAMPO = re.compile(r"\b(programa|funcionalidade|isenta|creditos_cabecalho)=(\S+)")
 HORA = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
 
 MENSALIDADE_BRL = 0.0  # plano sem mensalidade desde 01/12/2026: receita = só o uso de IA
@@ -34,11 +35,11 @@ TARIFA_VOZ_USD_MIL = 0.10  # tarifa publicada do eleven_v4 (base do preço ao cl
 
 
 def ler(linhas, programa: str | None = None, extras: dict | None = None):
-    """(llm, tts, instantes). `extras` recebe pendentes, linhas sem atribuição, isentas e origem das unidades."""
+    """(llm, tts, instantes). `extras` recebe pendentes, linhas sem atribuição, isentas e créditos do cabeçalho."""
     llm = defaultdict(lambda: dict(chamadas=0, entrada=0, saida=0, cache_write=0, cache_read=0, usd=0.0))
     tts = defaultdict(lambda: dict(chamadas=0, caracteres=0.0, usd=0.0))
     extras = extras if extras is not None else {}
-    extras.update(pendentes=[], sem_programa=0.0, isentas=0, linhas=0, origem_voz=defaultdict(int))
+    extras.update(pendentes=[], sem_programa=0.0, isentas=0, linhas=0, creditos_voz=0.0)
     horas = []
     for linha in linhas:
         consumo, voz, pendente = LLM.search(linha), TTS.search(linha), PENDENTE.search(linha)
@@ -66,7 +67,8 @@ def ler(linhas, programa: str | None = None, extras: dict | None = None):
             d["chamadas"] += 1
             d["caracteres"] += float(voz["c"])
             d["usd"] += float(voz["usd"])
-            extras["origem_voz"][campos.get("origem_unidades", "nao_informada")] += 1
+            creditos = campos.get("creditos_cabecalho", "-")
+            extras["creditos_voz"] += float(creditos) if creditos != "-" else 0
         if t := HORA.match(linha):
             horas.append(datetime.fromisoformat(t[1]))
     return llm, tts, horas
@@ -110,8 +112,8 @@ def main(argv=None, entrada=None):
     for modelo, d in tts.items():
         print(f"  {modelo:22s} {d['chamadas']:4d} sínteses  {d['caracteres']:7.0f} caracteres  US$ {d['usd']:.3f}  "
               f"({d['caracteres'] / horas:.0f} caracteres/h)")
-    if extras["origem_voz"]:
-        print("  origem das unidades: " + ", ".join(f"{k} {v}" for k, v in sorted(extras["origem_voz"].items())))
+    if extras["creditos_voz"]:
+        print(f"  créditos informados pelo provedor (cabeçalho, não entram no USD): {extras['creditos_voz']:.0f}")
     total = total_llm + total_tts
     por_hora = total / horas
     print(f"\nCusto do provedor: US$ {total:.4f} na janela (R$ {total * a.cambio:.2f})")

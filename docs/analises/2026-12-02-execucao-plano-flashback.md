@@ -62,6 +62,11 @@ A página de preços da ElevenLabs consultada em 02/12/2026 mostra US$ 0,08 por 
 Turbo ([preços da API](https://elevenlabs.io/pricing/api)). O código usa 0,10 e 0,05 como base do preço ao cliente.
 Essa base **não foi alterada**: o plano pede a confirmação na fatura. O relatório de custo já usa 0,08 como custo.
 
+O cabeçalho `character-cost` da ElevenLabs não é a quantidade de caracteres: na comparação de voz veio cerca de 0,44
+vez os caracteres no v4 e 0,22 no v4 Turbo. O relatório de custo usa os caracteres enviados. **O ledger de cobrança
+(`unidades_sintese`) usa o cabeçalho como se fosse caracteres**, o que faria uma conta pagante ser cobrada por menos da
+metade da voz. Esse comportamento é anterior a este trabalho e não foi alterado.
+
 ## Linhas de base de simulação regravadas
 
 As gravações F5 e F6 mudaram por um único motivo: o dublê encerrava com "Obrigado a quem mandou recado e a quem só

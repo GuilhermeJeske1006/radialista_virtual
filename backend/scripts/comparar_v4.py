@@ -46,7 +46,7 @@ CASOS = {
 # simples, com nomes estrangeiros e frequência. Abertura, comentários e encerramento ficam no v4.
 CASOS_FLASHBACK = {
     "identificacao": ("identificacao", "energico",
-        "Guabiruba FM, 98,3. Flashback do Meio-Dia."),
+        "Guabiruba FM, 87,5. Flashback do Meio-Dia."),
     "retomada": ("retomada", "energico",
         "Você está no Flashback do Meio-Dia, aqui na Guabiruba FM, com os clássicos que atravessaram os anos 80 e 90."),
     "link_nomes": ("musica", "energico",
@@ -85,11 +85,14 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--modelos", default=",".join(MODELOS))
     parser.add_argument("--vozes", default=",".join(VOZES))
+    parser.add_argument("--voz-id", help="ElevenLabs voice_id avulso (a voz do programa); substitui --vozes")
     parser.add_argument("--casos", choices=("geral", "flashback"), default="geral")
     parser.add_argument("--cego", action="store_true", help="grava os áudios com nomes sorteados e a chave em gabarito.json")
     parser.add_argument("--estimar", action="store_true", help="só mostra caracteres e custo, sem chamar o provedor")
     args = parser.parse_args()
     casos = CASOS_FLASHBACK if args.casos == "flashback" else CASOS
+    if args.voz_id:
+        VOZES["programa"], args.vozes = args.voz_id, "programa"
     if args.estimar:
         from app.config.settings import settings
         total = 0.0
