@@ -30,7 +30,7 @@ class AsRunEvento(Base):
     patrocinador_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     video_id: Mapped[str | None] = mapped_column(String, nullable=True)
     pedido_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # "enviado" | "confirmado" | "falhou"
+    # "enviado" | "confirmado" | "falhou" | "cancelado" (preparo descartado)
     status: Mapped[str] = mapped_column(String, default="enviado")
     criado_em: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.datetime.now(datetime.timezone.utc)

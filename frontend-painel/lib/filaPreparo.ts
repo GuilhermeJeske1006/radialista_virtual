@@ -1,8 +1,10 @@
 /** Mantém a escrita em ordem e sobrepõe a preparação do áudio dos próximos blocos. */
 export class FilaPreparo<Contexto, Texto, Preparado> {
-  private fila: { pronto: Promise<Preparado | null>; contaNaAntecedencia: boolean }[] = [];
+  private fila: { pronto: Promise<Preparado | null>; texto: Promise<Texto | null>; contaNaAntecedencia: boolean }[] = [];
   private contexto: Promise<Contexto | null>;
   private cancelada = false;
+  // Textos gerados (ou em geração) que ainda não chegaram a quem toca.
+  private naoEntregues = new Set<Promise<Texto | null>>();
 
   constructor(
     contextoInicial: Contexto,
@@ -12,6 +14,7 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
       avancar: (contexto: Contexto, texto: Texto) => Contexto | null;
       descartar: (preparado: Preparado) => void;
       contaNaAntecedencia?: (texto: Texto) => boolean;
+      aoCancelar?: (texto: Texto) => void;
     },
     private readonly antecedencia = 2,
   ) {
@@ -48,7 +51,8 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
       // unhandled rejection enquanto outro conteúdo ainda está tocando.
       this.contexto.catch(() => {});
       pronto.catch(() => {});
-      const entrada = { pronto, contaNaAntecedencia: true };
+      const entrada = { pronto, texto, contaNaAntecedencia: true };
+      this.naoEntregues.add(texto);
       this.fila.push(entrada);
       texto.then((gerado) => {
         if (gerado !== null && !this.cancelada && this.etapas.contaNaAntecedencia?.(gerado) === false) {
@@ -65,7 +69,10 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
     this.preencher();
     const proximo = this.fila.shift()!;
     this.preencher();
-    return proximo.pronto;
+    return proximo.pronto.then((preparado) => {
+      if (preparado !== null) this.naoEntregues.delete(proximo.texto);
+      return preparado;
+    });
   }
 
   cancelar() {
@@ -78,5 +85,12 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
       }).catch(() => {});
     }
     this.fila = [];
+    // O que já foi gerado e não vai tocar é avisado a quem preparou (libera as reservas no servidor).
+    for (const texto of this.naoEntregues) {
+      texto.then((gerado) => {
+        if (gerado !== null) this.etapas.aoCancelar?.(gerado);
+      }).catch(() => {});
+    }
+    this.naoEntregues.clear();
   }
 }

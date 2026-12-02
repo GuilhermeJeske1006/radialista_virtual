@@ -5,6 +5,7 @@ import dataclasses
 import datetime
 from zoneinfo import ZoneInfo
 from app.whatsapp.transmissao import acompanhar_geracao
+import itertools
 import logging
 import math
 import random
@@ -31,6 +32,7 @@ from app.billing.contexto_ia import tarefa_com_contexto, tarefa_independente
 from app.db.database import SessionLocal, get_db
 from app.guardrails.http_rate_limit import limite_excedido
 from app.guardrails.schedule import encontrar_programa_atual, minutos_restantes
+from app.live.musical_curado import ativo as curado_ativo
 from app.live.music import (
     _DURACAO_MAX_SEGUNDOS, MusicaEncontrada, _titulo_normalizado, buscar_musica, buscar_musica_fundo,
     marcar_video_quebrado, titulo_ja_tocado,
@@ -179,6 +181,8 @@ from app.llm.prompt_builder import (  # noqa: F401 -- portas
     clima_ja_mencionado,
     montar_system_prompt,
 )
+from app.live import bordoes
+from app.live.classificacao import ordenar_por_mistura
 from app.live.as_run import confirmar_evento, registrar_envio
 from app.live.bancada import ordenar_turnos
 from app.live.revisao import registrar as registrar_revisao, substituta
@@ -1760,6 +1764,25 @@ def _ultimas_execucoes_da_radio(db: Session, radio_config_id: int, dias: int) ->
     return ultimas
 
 
+_HORAS_DA_EDICAO = 3
+
+
+def _ordenar_pela_mistura(db: Session, programa: Programa, pool: list, ultimas: dict) -> list:
+    """Piloto do Flashback: entre obras igualmente descansadas (mesmo dia da última execução, ou nunca tocadas), vem
+    primeiro a década e a origem em falta na edição. A rotação continua mandando entre os grupos."""
+    from app.live.musical_curado import PERFIL_LEGADO_FLASHBACK, ultima_execucao
+
+    if programa.perfil_programacao != PERFIL_LEGADO_FLASHBACK or not pool:
+        return pool
+    desde = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=_HORAS_DA_EDICAO)
+    tocadas = [(m.canal, m.titulo) for m in db.query(MusicaHistorico).filter(
+        MusicaHistorico.programa_id == programa.id, MusicaHistorico.criado_em >= desde)]
+    ordenado = []
+    for _, grupo in itertools.groupby(pool, key=lambda obra: ultima_execucao(obra[1], ultimas) or 0):
+        ordenado += ordenar_por_mistura(list(grupo), tocadas)
+    return ordenado
+
+
 def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, custo_duracao=None):
     from app.live.musical_curado import (INTERVALO_ARTISTA_MIN, ROTACAO_DIAS, artista_da_faixa, candidatos,
                                          ordenar_por_rotacao)
@@ -1773,7 +1796,8 @@ def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, cu
     artistas = {artista_da_faixa(m.titulo, m.canal) for m in recentes}
     pool = candidatos(programa, artistas, titulos)
     # Rotação cíclica entre TODOS os programas da rádio: a obra que tocou há mais tempo (ou nunca) tem a vez.
-    pool = ordenar_por_rotacao(pool, _ultimas_execucoes_da_radio(db, programa.radio_config_id, ROTACAO_DIAS))
+    ultimas = _ultimas_execucoes_da_radio(db, programa.radio_config_id, ROTACAO_DIAS)
+    pool = _ordenar_pela_mistura(db, programa, ordenar_por_rotacao(pool, ultimas), ultimas)
     if custo_duracao is not None and pool:
         # A duração só desempata dentro da janela das mais "descansadas"; senão ela atropelaria a rotação.
         pool = pool[:max(_JANELA_ROTACAO_MIN, len(pool) // 3)]
@@ -2621,6 +2645,8 @@ def _registrar_fala_no_ar(db: Session, ctx: ContextoEmissao, fala: str) -> None:
     if not fala.strip():
         return
     _registrar_fala_gerada(programa.id, categoria, fala)
+    if curado_ativo(programa):
+        bordoes.registrar(programa.id, fala, ctx.tempo.instante)
     if categoria in ("comentario", "noticia"):
         _registrar_tema_em_background(programa.id, fala)
     assunto = ctx.variacoes.assunto
@@ -2771,7 +2797,20 @@ def gerar_proxima_fala(
         db, account.id, programa_id, resposta.tipo, resposta.fala, vinheta_id=resposta.vinheta_id,
         patrocinador_id=resposta.patrocinador_id, video_id=resposta.video_id, pedido_id=resposta.pedido_id,
     )
+    _ligar_as_run_ao_bloco(db, resposta)
     return resposta
+
+
+def _ligar_as_run_ao_bloco(db: Session, resposta: LiveProgramResponse) -> None:
+    """Liga o bloco da transmissão (que tem a edição) ao evento do as-run, para o relatório da edição."""
+    if not resposta.bloco_id:
+        return
+    from app.models.canal_whatsapp import BlocoReproduzido
+
+    bloco = db.get(BlocoReproduzido, resposta.bloco_id)
+    if bloco is not None:
+        bloco.reproducao = {**(bloco.reproducao or {}), "as_run_evento_id": resposta.as_run_evento_id}
+        db.commit()
 
 
 @router.post("/{radialista_id}/programas/{programa_id}/as-run/{evento_id}", response_model=AsRunConfirmacaoResponse)

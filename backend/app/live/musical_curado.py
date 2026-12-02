@@ -5,7 +5,7 @@ Sem rede nem efeitos colaterais. O formato vale para qualquer programa musical: 
 """
 import re
 
-from app.live import reserva_ampliada
+from app.live import bordoes, reserva_ampliada
 from app.live.identidade_musical import normalizar
 
 ID = "musical_curado"
@@ -269,7 +269,8 @@ def contexto_de_fatos(ctx) -> tuple[str, ...]:
     antes de ela aparecer em qualquer fala do histórico."""
     faixa = getattr(getattr(ctx, "musica", None), "confirmada", None)
     extra = (f"{faixa.artista} {faixa.titulo}",) if faixa is not None else ()
-    return (*ctx.memoria.historico, *extra)
+    # Faixa anunciada que não tocou não libera fato sobre ela.
+    return (*(re.sub(r"\[Anunciada e não tocou: .+?\]", "", linha) for linha in ctx.memoria.historico), *extra)
 
 
 def instrucao_editorial(ctx) -> list[str]:
@@ -294,6 +295,9 @@ def instrucao_editorial(ctx) -> list[str]:
     ]
     repetidas = [expressao for expressao in ("pista", "malharia", "olha só", "e já que", "no volante")
                  if normalizar(historico).count(normalizar(expressao)) >= 2]
+    tempo, programa_id = getattr(ctx, "tempo", None), getattr(ctx.programa, "id", None)
+    if tempo is not None and programa_id is not None:
+        repetidas += [e for e in bordoes.saturadas(programa_id, tempo.instante) if e not in repetidas]
     if repetidas:
         linhas.append("Evite nesta entrada as expressões já repetidas: " + ", ".join(repetidas) + ".")
     dias = getattr(ctx.programa, "dias_semana", []) or list(range(7))
@@ -307,12 +311,14 @@ def instrucao_editorial(ctx) -> list[str]:
     return linhas
 
 
-def avisos_editoriais(fala: str, historico: tuple[str, ...]) -> list[str]:
+def avisos_editoriais(fala: str, historico: tuple[str, ...], saturadas_na_hora: tuple[str, ...] = ()) -> list[str]:
     """Uma reescrita compartilhada corrige repetição; nunca acrescenta chamadas ao LLM."""
     recentes = normalizar(" ".join(historico))
     atual = normalizar(fala)
     repetidas = [t for t in ("pista", "malharia", "olha so", "e ja que", "no volante")
                  if recentes.count(t) >= 2 and t in atual]
+    repetidas += [e for e in bordoes.na_fala(fala, tuple(x for x in saturadas_na_hora if " " in x))
+                  if normalizar(e) not in repetidas]
     avisos = ["Reescreva sem as expressões já saturadas: " + ", ".join(repetidas)] if repetidas else []
     fecho = frase_de_fecho_repetida(fala, historico)
     if fecho:

@@ -77,4 +77,6 @@ def resumo_do_dia(db: Session, account_id: int, programa, radio_config_id: int, 
     }
     as_run = {"enviados": len(eventos), "confirmados": status["confirmado"], "falharam": status["falhou"],
               "sem_relato": status["enviado"]}
+    if status["cancelado"]:
+        as_run["cancelados"] = status["cancelado"]  # preparados que o player descartou antes de tocar
     return resumo, as_run

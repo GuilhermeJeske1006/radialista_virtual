@@ -136,6 +136,12 @@ class Settings(BaseSettings):
         # Preço cheio da API = v3 e Flash (o desconto de lançamento acaba em 2026-10-12).
         "eleven_v4": 0.10, "eleven_v4_turbo": 0.05,
     }
+    # Custo do provedor por mil caracteres (elevenlabs.io/pricing/api, conferido em 02/12/2026). Só para relatório
+    # de custo; o preço ao cliente continua saindo de `ia_tarifas_tts`/tarifa publicada. Confirmar na fatura.
+    ia_custo_tts: dict[str, float] = {
+        "eleven_v3": 0.08, "eleven_multilingual_v2": 0.08, "eleven_flash_v2_5": 0.04,
+        "eleven_v4": 0.08, "eleven_v4_turbo": 0.04,
+    }
     # Duração real da fala (F2, app.live.orcamento e app.live.ritmo_voz). Hipóteses de projeto:
     # o ritmo padrão (palavras/min) é o centro da faixa 130-160 da pesquisa (§5, skill
     # referencia-radio); por modelo, a média medida em docs/benchmarks/2026-10-08-eleven-v4. A

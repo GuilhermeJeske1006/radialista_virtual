@@ -9,8 +9,10 @@ from pydantic import BaseModel, Field
 from typing import Annotated, Literal
 from app.auth.dependencies import get_current_account
 from app.db.database import get_db
+from app.live.reservas import liberar_faixas
 from app.models.programa import Programa
 from app.models.radio_config import RadioConfig
+from app.models.as_run_evento import AsRunEvento
 from app.models.canal_whatsapp import BlocoReproduzido, EstadoTransmissao, DiscussaoPrograma, agora
 from app.whatsapp.eventos import registrar
 
@@ -19,6 +21,32 @@ router = APIRouter(prefix="/ouvintes/transmissao", tags=["ouvintes"])
 
 def utc(valor):
     return valor.replace(tzinfo=datetime.timezone.utc)
+
+
+_ESTADOS_FINAIS = ("concluido", "falhou", "interrompido", "cancelado")
+_MAX_RETORNOS_TARDIOS = 5
+
+
+def _planejadas(resultado) -> list[dict]:
+    """Faixas que o bloco pôs na fila do player, com a identidade anunciada."""
+    faixas = getattr(resultado, "musicas", None) or []
+    planejadas = [{"video_id": f.video_id, "titulo": f.titulo, "canal": f.canal} for f in faixas]
+    if not planejadas and resultado.video_id:
+        planejadas = [{"video_id": resultado.video_id, "titulo": resultado.titulo_musica or "", "canal": ""}]
+    return planejadas
+
+
+def descartar_bloco(db, bloco, motivo: str) -> None:
+    """Bloco preparado que não vai ao ar: libera as faixas reservadas e marca o as-run. Não faz commit."""
+    bloco.estado = "cancelado"
+    bloco.atualizado_em = agora()
+    bloco.reproducao = {**(bloco.reproducao or {}), "fim_em": agora().isoformat(), "motivo": motivo}
+    liberar_faixas(db, bloco)
+    evento_id = (bloco.reproducao or {}).get("as_run_evento_id")
+    if evento_id:
+        evento = db.get(AsRunEvento, evento_id)
+        if evento is not None and evento.status == "enviado":
+            evento.status = "cancelado"
 
 
 def acompanhar_geracao(func):
@@ -40,7 +68,8 @@ def acompanhar_geracao(func):
             assunto_id=getattr(resultado, "assunto_id", None),
             assunto={"titulo": getattr(resultado, "assunto_titulo", None),
                      "pergunta": perguntas[-1].strip() if perguntas else ""},
-            musica={"titulo": resultado.titulo_musica} if resultado.video_id else {},
+            musica={"titulo": resultado.titulo_musica, "planejadas": _planejadas(resultado)}
+            if resultado.video_id else {},
         )
         db.add(bloco)
         db.flush()
@@ -68,7 +97,8 @@ def contexto_publico(db, account_id, programa_id):
         estado="aberta").order_by(DiscussaoPrograma.id.desc()).first()
     return {"bloco_id": bloco.id, "programa_id": programa_id, "ocorrencia": atual,
             "fala_confirmada": bloco.fala, "assunto": bloco.assunto.get("titulo"),
-            "musica": bloco.musica, "confirmado_em": bloco.atualizado_em.isoformat(),
+            "musica": {k: v for k, v in (bloco.musica or {}).items() if k in ("titulo", "executadas")},
+            "confirmado_em": bloco.atualizado_em.isoformat(),
             "discussao_id": discussao.id if discussao and agora() - utc(discussao.criado_em) < datetime.timedelta(minutes=30) else None,
             "pergunta": discussao.pergunta if discussao and agora() - utc(discussao.criado_em) < datetime.timedelta(minutes=30) else None}
 
@@ -80,6 +110,18 @@ class FaixaExecutada(BaseModel):
     duracao_segundos: int | None = Field(default=None, ge=0, le=86400)
 
 
+class TentativaFaixa(BaseModel):
+    """Uma tentativa de pôr uma faixa no ar: a planejada ou a substituta dela."""
+
+    video_id: str = Field(min_length=1, max_length=64)
+    titulo: str = Field(default="", max_length=300)
+    resultado: Literal["concluida", "falhou", "interrompida"]
+    iniciou: bool = False
+    motivo: str | None = Field(default=None, max_length=80, pattern=r"^[a-z0-9_:-]+$")
+    segundos: float | None = Field(default=None, ge=0, le=86400)
+    substituta: bool = False
+
+
 class EventoPlayer(BaseModel):
     token: str
     player_id: str = Field(min_length=8, max_length=100)
@@ -88,6 +130,39 @@ class EventoPlayer(BaseModel):
     motivo: str | None = Field(default=None, max_length=80, pattern=r"^[a-z0-9_:-]+$")
     faixas_executadas: list[FaixaExecutada] = Field(default_factory=list, max_length=3)
     falhas: list[Annotated[str, Field(max_length=80, pattern=r"^[a-z0-9_:-]+$")]] = Field(default_factory=list, max_length=8)
+    # None = painel que não relata tentativas: nenhuma reserva é desfeita ao fim do bloco.
+    tentativas: list[TentativaFaixa] | None = Field(default=None, max_length=8)
+
+
+def _fechar_faixas(db, bloco, dados: "EventoPlayer") -> None:
+    """Registra as tentativas, desfaz a reserva das planejadas que nunca começaram e marca anúncio divergente."""
+    bloco.reproducao = {**(bloco.reproducao or {}), "tentativas": [t.model_dump() for t in dados.tentativas]}
+    planejadas = [f["video_id"] for f in (bloco.musica or {}).get("planejadas") or ()]
+    comecaram = {t.video_id for t in dados.tentativas if t.iniciou or t.resultado == "concluida"}
+    liberar_faixas(db, bloco, set(planejadas) - comecaram)
+    # Anunciada, tentada e nunca iniciada. Faixa interrompida por pausa começou, então não diverge.
+    tentadas = {t.video_id for t in dados.tentativas}
+    if bloco.fala.strip() and planejadas and planejadas[0] in tentadas and planejadas[0] not in comecaram:
+        bloco.reproducao = {**bloco.reproducao, "anuncio_divergente": True}
+
+
+class CancelamentoPreparo(BaseModel):
+    token: str
+
+
+@router.post("/blocos/{bloco_id}/cancelar")
+def cancelar_preparo(bloco_id: int, dados: CancelamentoPreparo, account=Depends(get_current_account),
+                     db=Depends(get_db)):
+    """O painel descartou um bloco que ainda não tocou. Repetir o pedido não muda nada."""
+    bloco = db.query(BlocoReproduzido).filter_by(id=bloco_id, account_id=account.id).first()
+    if not bloco or dados.token != bloco.token:
+        raise HTTPException(404, "Bloco não encontrado")
+    db.query(Programa).filter_by(id=bloco.programa_id).with_for_update().first()
+    db.refresh(bloco, with_for_update=True)
+    if bloco.estado == "preparado":
+        descartar_bloco(db, bloco, "preparo_cancelado")
+        db.commit()
+    return {"estado": bloco.estado}
 
 
 @router.post("/blocos/{bloco_id}/eventos")
@@ -102,9 +177,18 @@ def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_curren
     from app.whatsapp.atendimento import ocorrencia
     if dados.token != bloco.token or bloco.ocorrencia != ocorrencia(programa, radio.timezone):
         raise HTTPException(409, "Token ou transmissão não corresponde ao bloco")
-    if bloco.estado in ("concluido", "falhou", "interrompido"):
+    if bloco.estado == "cancelado":
+        raise HTTPException(409, "Preparo descartado; gere um novo bloco")
+    if bloco.estado in _ESTADOS_FINAIS:
         if bloco.player_id != dados.player_id:
             raise HTTPException(409, "Bloco pertence a outro player")
+        # O primeiro desfecho vale. Um retorno diferente que chega depois fica só no diagnóstico.
+        if dados.estado not in ("heartbeat", bloco.estado):
+            tardios = list((bloco.reproducao or {}).get("tardios") or ())
+            if len(tardios) < _MAX_RETORNOS_TARDIOS and dados.estado not in [t["estado"] for t in tardios]:
+                tardios.append({"estado": dados.estado, "em": agora().isoformat(), "motivo": dados.motivo})
+                bloco.reproducao = {**(bloco.reproducao or {}), "tardios": tardios}
+                db.commit()
         return {"estado": bloco.estado}
     estado = db.get(EstadoTransmissao, programa.id)
     if estado and estado.player_id != dados.player_id and agora() - utc(estado.heartbeat_em) < datetime.timedelta(seconds=60):
@@ -125,9 +209,13 @@ def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_curren
             BlocoReproduzido.estado == "preparado",
             BlocoReproduzido.criado_em < agora() - datetime.timedelta(minutes=40)).all()
         for expirado in expirados:
-            expirado.estado = "interrompido"
-            expirado.atualizado_em = agora()
-            expirado.reproducao = {"fim_em": agora().isoformat(), "motivo": "preparo_expirado"}
+            descartar_bloco(db, expirado, "preparo_expirado")
+        # O player toca na ordem de preparo: o que ficou para trás deste bloco foi descartado por ele.
+        for pulado in db.query(BlocoReproduzido).filter(
+                BlocoReproduzido.programa_id == programa.id, BlocoReproduzido.account_id == account.id,
+                BlocoReproduzido.ocorrencia == bloco.ocorrencia, BlocoReproduzido.estado == "preparado",
+                BlocoReproduzido.id < bloco.id).all():
+            descartar_bloco(db, pulado, "preparo_descartado")
         if estado is None:
             estado = EstadoTransmissao(programa_id=programa.id, ocorrencia=bloco.ocorrencia, player_id=dados.player_id)
             db.add(estado)
@@ -148,6 +236,8 @@ def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_curren
                 executadas = [f.model_dump() for f in dados.faixas_executadas]
                 bloco.musica = {**(bloco.musica or {}), "executadas": executadas,
                                 "titulo": executadas[-1]["titulo"]}
+            if dados.tentativas is not None:
+                _fechar_faixas(db, bloco, dados)
     bloco.atualizado_em = agora()
     if bloco.estado == "concluido":
         if bloco.assunto_id:

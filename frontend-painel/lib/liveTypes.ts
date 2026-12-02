@@ -37,7 +37,20 @@ export type ConfirmacaoPedido = {
   pedido_radialista_id?: number | null;
 };
 
+// Cada vez que o player tenta pôr uma faixa no ar: a planejada ou a substituta.
+export type TentativaFaixa = {
+  video_id: string;
+  titulo: string;
+  resultado: "concluida" | "falhou" | "interrompida";
+  iniciou: boolean;
+  motivo?: string | null;
+  segundos: number;
+  substituta: boolean;
+};
+
 export type ProgramSegment = ConfirmacaoPedido & {
+  // Faixas anunciadas que não chegaram a tocar: o próximo texto não pode tratá-las como tocadas.
+  nao_tocaram?: string[];
   pesquisa_noticias?: PesquisaNoticias | null;
   id: number;
   tipo: string;

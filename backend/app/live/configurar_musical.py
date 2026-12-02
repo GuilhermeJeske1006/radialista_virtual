@@ -11,6 +11,7 @@ import json
 
 from app.db.database import SessionLocal
 from app.live.musical_curado import ID as PERFIL_CURADO, PERFIL_LEGADO_FLASHBACK, RESERVA
+from app.live.relogio import RelogioHora
 from app.models.biblioteca_audio import BibliotecaAudioItem
 from app.models.canal_whatsapp import EstadoTransmissao
 from app.models.programa import Programa
@@ -19,12 +20,49 @@ from app.models.radio_config import RadioConfig
 from app.storage import get_storage
 
 
-def configurar(db, account_id: int, programa_id: int, aplicar: bool = False, perfil: str = PERFIL_CURADO,
-               repertorio: list[str] | None = None, exigir_flashback_no_nome: bool = False):
+def ler_relogio(caminho: str) -> dict:
+    """Relógio de um arquivo (o piloto fica em app/live/relogios_piloto/), validado antes de gravar."""
+    with open(caminho, encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    return RelogioHora.model_validate(dados.get("relogio", dados)).model_dump()
+
+
+def _programa_da_conta(db, account_id: int, programa_id: int):
     programa = db.query(Programa).join(RadioConfig).filter(
         Programa.id == programa_id, RadioConfig.account_id == account_id).with_for_update(of=Programa).first()
     if programa is None:
         raise ValueError("Programa não encontrado nesta conta")
+    return programa
+
+
+def _recusar_com_player_ativo(db, programa_id: int, agora: datetime.datetime) -> None:
+    estado = db.get(EstadoTransmissao, programa_id)
+    if estado and (agora - estado.heartbeat_em.replace(tzinfo=datetime.timezone.utc)).total_seconds() < 60:
+        raise ValueError("Há um player ativo; aguarde o fim da transmissão")
+
+
+def restaurar(db, account_id: int, programa_id: int, chave_backup: str, aplicar: bool = False):
+    """Volta os campos gravados num backup desta ferramenta (relógio incluído)."""
+    if not chave_backup.startswith(f"config_backups/{account_id}/musical-{programa_id}-"):
+        raise ValueError("Backup não é deste programa")
+    programa = _programa_da_conta(db, account_id, programa_id)
+    _recusar_com_player_ativo(db, programa_id, datetime.datetime.now(datetime.timezone.utc))
+    conteudo = get_storage().read(chave_backup)
+    if not conteudo:
+        raise ValueError("Backup não encontrado")
+    anteriores = json.loads(conteudo)
+    alterados = [chave for chave, valor in anteriores.items() if getattr(programa, chave) != valor]
+    if aplicar:
+        for chave in alterados:
+            setattr(programa, chave, anteriores[chave])
+        db.commit()
+    return {"programa_id": programa_id, "campos": alterados, "aplicado": aplicar and bool(alterados)}
+
+
+def configurar(db, account_id: int, programa_id: int, aplicar: bool = False, perfil: str = PERFIL_CURADO,
+               repertorio: list[str] | None = None, exigir_flashback_no_nome: bool = False,
+               relogio: dict | None = None):
+    programa = _programa_da_conta(db, account_id, programa_id)
     if exigir_flashback_no_nome and "flashback" not in programa.nome.lower():
         raise ValueError("O piloto só se aplica a um programa de flashback")
     if perfil not in (PERFIL_CURADO, PERFIL_LEGADO_FLASHBACK):
@@ -35,9 +73,7 @@ def configurar(db, account_id: int, programa_id: int, aplicar: bool = False, per
     conta = db.get(Account, account_id)
     radialista = db.get(RadioConfig, programa.radio_config_id)
     agora = datetime.datetime.now(datetime.timezone.utc)
-    estado = db.get(EstadoTransmissao, programa_id)
-    if estado and (agora - estado.heartbeat_em.replace(tzinfo=datetime.timezone.utc)).total_seconds() < 60:
-        raise ValueError("Há um player ativo; aguarde o fim da transmissão")
+    _recusar_com_player_ativo(db, programa_id, agora)
     vinhetas = db.query(BibliotecaAudioItem).filter_by(
         account_id=account_id, programa_id=programa_id, ativo=True).order_by(BibliotecaAudioItem.id).all()
     abertura = next((v for v in vinhetas if v.papel == "abertura"), None)
@@ -61,6 +97,8 @@ def configurar(db, account_id: int, programa_id: int, aplicar: bool = False, per
         "instrucoes_pesquisa": "Curiosidades apenas do banco editorial verificado e dos metadados confirmados; "
             "sem fonte, não afirmar ano, créditos, vendas ou bastidores. Não usar data de upload como lançamento.",
     }
+    if relogio is not None:
+        mudancas["relogio_hora"] = relogio
     anteriores = {chave: getattr(programa, chave) for chave in mudancas}
     alterados = [chave for chave in mudancas if anteriores[chave] != mudancas[chave]]
     if not aplicar or not alterados:
@@ -80,11 +118,17 @@ if __name__ == "__main__":
     parser.add_argument("--aplicar", action="store_true")
     parser.add_argument("--perfil", default=PERFIL_CURADO, choices=(PERFIL_CURADO, PERFIL_LEGADO_FLASHBACK))
     parser.add_argument("--repertorio", help="arquivo com uma obra por linha: Artista - Título")
+    parser.add_argument("--relogio", help="arquivo de relógio da hora, ex.: app/live/relogios_piloto/flashback.json")
+    parser.add_argument("--restaurar", help="chave do backup a restaurar")
     args = parser.parse_args()
     obras = None
     if args.repertorio:
         with open(args.repertorio, encoding="utf-8") as arquivo:
             obras = [linha.strip() for linha in arquivo if " - " in linha]
     with SessionLocal() as sessao:
-        print(json.dumps(configurar(sessao, args.account_id, args.programa_id, args.aplicar, args.perfil, obras),
-                         ensure_ascii=False))
+        if args.restaurar:
+            saida = restaurar(sessao, args.account_id, args.programa_id, args.restaurar, args.aplicar)
+        else:
+            saida = configurar(sessao, args.account_id, args.programa_id, args.aplicar, args.perfil, obras,
+                               relogio=ler_relogio(args.relogio) if args.relogio else None)
+        print(json.dumps(saida, ensure_ascii=False))

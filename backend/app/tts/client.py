@@ -12,7 +12,7 @@ from app.billing.contexto_ia import modelo_efetivo
 from app.tts.cache import cache_audio
 from app.tts.modelos import (MODELOS_COM_TAGS, MODELOS_SEM_CONTEXTO, MODELOS_V4, PAUSA_LONGA_RE, PONTUACAO_FECHAMENTO,
                              TAGS_SEGUIDAS, filtrar_voice_settings)
-from app.billing.consumo_ia import reservar, concluir, falhar
+from app.billing.consumo_ia import reservar, concluir, falhar, origem_do_uso
 from fastapi import HTTPException
 from app.numeros import normalizar_texto_fala
 from app.util.texto import sem_acento as _sem_acento
@@ -378,6 +378,23 @@ def _custo_sintese(payload: dict) -> float:
     return len(payload["text"]) / 1000 * tarifa
 
 
+def _registrar_consumo_voz(response, payload, unidades) -> None:
+    """Linha de consumo da voz: unidades cobradas (cabeçalho do provedor, senão o texto enviado), a origem delas e o
+    custo do provedor. O preço ao cliente sai da tarifa publicada, não daqui."""
+    modelo = payload["model_id"]
+    cobrados = Decimal(str(unidades["caracteres"]))
+    origem = "cabecalho" if response.headers.get("character-cost") is not None else "enviado"
+    usd = float(cobrados) / 1000 * settings.ia_custo_tts.get(modelo, settings.ia_tarifas_tts[modelo])
+    logger.info("tts_consumo modelo=%s caracteres=%s usd=%.6f enviados=%s origem_unidades=%s %s request_id=%s",
+                modelo, cobrados, usd, len(payload["text"]), origem, origem_do_uso(),
+                response.headers.get("request-id") or "-")
+
+
+def _registrar_voz_pendente(payload, erro: BaseException) -> None:
+    logger.warning("tts_pendente modelo=%s enviados=%s motivo=%s %s", payload["model_id"], len(payload["text"]),
+                   type(erro).__name__, origem_do_uso())
+
+
 def unidades_sintese(response, payload):
     """Prefere caracteres faturados pelo provedor; sem header, mede o texto enviado.
 
@@ -455,14 +472,15 @@ def sintetizar_audio(
             response.raise_for_status()
             if not response.content:
                 raise HTTPException(502, "Provedor retornou áudio vazio")
-            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
-                     request_id=response.headers.get("request-id"))
-            logger.info("tts_consumo modelo=%s caracteres=%s usd=%.6f", payload["model_id"], len(payload["text"]), custo_usd)
+            unidades = unidades_sintese(response, payload)
+            concluir(reserva, unidades=unidades, entregue=None, request_id=response.headers.get("request-id"))
+            _registrar_consumo_voz(response, payload, unidades)
             return response.content
 
 
-    except BaseException:
+    except BaseException as erro:
         falhar(reserva)
+        _registrar_voz_pendente(payload, erro)
         raise
 
 @cache_audio
@@ -518,8 +536,10 @@ def sintetizar_audio_stream(
                                 yield parte
                             if not recebido:
                                 raise HTTPException(502, "Provedor retornou áudio vazio")
-                            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
+                            unidades = unidades_sintese(response, payload)
+                            concluir(reserva, unidades=unidades, entregue=None,
                                      request_id=response.headers.get("request-id"))
+                            _registrar_consumo_voz(response, payload, unidades)
                             return
                 # Fecha conexão e libera a vaga antes de aguardar. Não repete
                 # após entregar bytes: poderia duplicar áudio e cobrança.
@@ -527,8 +547,9 @@ def sintetizar_audio_stream(
                     response.raise_for_status()
 
 
-    except BaseException:
+    except BaseException as erro:
         falhar(reserva)
+        _registrar_voz_pendente(payload, erro)
         raise
 
 def clonar_voz(nome: str, audio_bytes: bytes = b"", content_type: str = "audio/mpeg", nome_arquivo: str = "amostra.mp3", *, amostras: list[tuple[str, bytes, str]] | None = None) -> dict:

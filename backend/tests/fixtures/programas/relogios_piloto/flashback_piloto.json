@@ -1,0 +1,153 @@
+{
+  "id": "flashback_piloto",
+  "nome": "Flashback piloto",
+  "fonte": "docs/plano-execucao-flashback.md item 6",
+  "hipotese": true,
+  "nota": "Só o fim do programa é hard time: a música atravessa a virada da hora. Sem janelas comerciais; para programa com patrocinador, acrescentar eventos 'intervalo'. Ajustar pela duração medida no piloto.",
+  "eventos": [
+    {
+      "inicio_s": 0,
+      "tipo": "abertura",
+      "duracao_s": 40,
+      "rotulo": "Abertura e identidade",
+      "natureza": "obrigatorio",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 40,
+      "tipo": "musica",
+      "duracao_s": 700,
+      "rotulo": "Sequência musical 1",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 740,
+      "tipo": "link",
+      "duracao_s": 35,
+      "rotulo": "Retomada do que tocou",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 775,
+      "tipo": "musica",
+      "duracao_s": 340,
+      "rotulo": "Sequência musical 2a",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 1115,
+      "tipo": "passagem",
+      "duracao_s": 15,
+      "rotulo": "Identificação",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 1130,
+      "tipo": "musica",
+      "duracao_s": 340,
+      "rotulo": "Sequência musical 2b",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 1470,
+      "tipo": "participacao",
+      "duracao_s": 45,
+      "rotulo": "Participação 1",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 1515,
+      "tipo": "musica",
+      "duracao_s": 700,
+      "rotulo": "Sequência musical 3",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 2215,
+      "tipo": "link",
+      "duracao_s": 35,
+      "rotulo": "Comentário",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 2250,
+      "tipo": "musica",
+      "duracao_s": 340,
+      "rotulo": "Sequência musical 4a",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 2590,
+      "tipo": "passagem",
+      "duracao_s": 15,
+      "rotulo": "Identificação",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 2605,
+      "tipo": "musica",
+      "duracao_s": 340,
+      "rotulo": "Sequência musical 4b",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 2945,
+      "tipo": "participacao",
+      "duracao_s": 45,
+      "rotulo": "Participação 2",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 2990,
+      "tipo": "musica",
+      "duracao_s": 300,
+      "rotulo": "Sequência musical 5a",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    },
+    {
+      "inicio_s": 3290,
+      "tipo": "link",
+      "duracao_s": 35,
+      "rotulo": "Comentário",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "fala"
+    },
+    {
+      "inicio_s": 3325,
+      "tipo": "musica",
+      "duracao_s": 275,
+      "rotulo": "Música até a virada",
+      "natureza": "ajustavel",
+      "hard_time": false,
+      "grupo": "musica"
+    }
+  ]
+}

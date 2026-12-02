@@ -10,6 +10,7 @@ tag de direção vocal lida em voz alta. Não mede expressividade -- isso exige 
 import argparse
 import json
 import re
+import secrets
 import subprocess
 import time
 import unicodedata
@@ -41,6 +42,21 @@ CASOS = {
         "mora longe e pediu uma música pra ele. Cida, esse abraço vai pra vocês dois!"),
 }
 
+# Peças do piloto do Flashback (docs/plano-execucao-flashback.md, item 10): identificações, retomadas e chamadas
+# simples, com nomes estrangeiros e frequência. Abertura, comentários e encerramento ficam no v4.
+CASOS_FLASHBACK = {
+    "identificacao": ("identificacao", "energico",
+        "Guabiruba FM, 98,3. Flashback do Meio-Dia."),
+    "retomada": ("retomada", "energico",
+        "Você está no Flashback do Meio-Dia, aqui na Guabiruba FM, com os clássicos que atravessaram os anos 80 e 90."),
+    "link_nomes": ("musica", "energico",
+        "Depois de Cyndi Lauper, a energia continua lá em cima: Belinda Carlisle chega com Heaven Is a Place on Earth."),
+    "link_banda": ("musica", "neutro",
+        "Agora uma daquelas para cantar junto: U2, com One. Aumenta o rádio e fica comigo."),
+    "chamada": ("chamada_ouvinte", "energico",
+        "Qual música te leva de volta para um almoço de domingo? Conta para a gente no WhatsApp da rádio."),
+}
+
 TAGS = {"excited", "calm", "laughs", "sighs", "whispers", "sarcastic", "pause"}
 
 
@@ -69,7 +85,21 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--modelos", default=",".join(MODELOS))
     parser.add_argument("--vozes", default=",".join(VOZES))
+    parser.add_argument("--casos", choices=("geral", "flashback"), default="geral")
+    parser.add_argument("--cego", action="store_true", help="grava os áudios com nomes sorteados e a chave em gabarito.json")
+    parser.add_argument("--estimar", action="store_true", help="só mostra caracteres e custo, sem chamar o provedor")
     args = parser.parse_args()
+    casos = CASOS_FLASHBACK if args.casos == "flashback" else CASOS
+    if args.estimar:
+        from app.config.settings import settings
+        total = 0.0
+        for modelo in args.modelos.split(","):
+            caracteres = sum(len(texto) for _, _, texto in casos.values()) * len(args.vozes.split(","))
+            usd = caracteres / 1000 * settings.ia_custo_tts.get(modelo, settings.ia_tarifas_tts.get(modelo, 0))
+            total += usd
+            print(f"{modelo:20s} {caracteres:6d} caracteres  US$ {usd:.3f}")
+        print(f"total estimado: US$ {total:.3f} (mais a transcrição de conferência)")
+        return
     pasta = Path(args.output)
     pasta.mkdir(parents=True, exist_ok=True)
 
@@ -93,7 +123,7 @@ def main():
         voice_id = VOZES[nome_voz] or settings.elevenlabs_voice_id
         meta = tts.obter_metadados_voz(voice_id) or {}
         eh_clonada = meta.get("categoria") == "cloned"
-        for i, (caso, (tipo, tom, texto)) in enumerate(CASOS.items()):
+        for i, (caso, (tipo, tom, texto)) in enumerate(casos.items()):
             # Gira a ordem dos modelos por caso pra diluir variação de carga do provedor.
             for modelo in modelos[i % len(modelos):] + modelos[:i % len(modelos)]:
                 if (nome_voz, modelo, caso) in feitos:
@@ -115,7 +145,8 @@ def main():
                     print(registro, flush=True)
                     continue
                 audio = b"".join(partes)
-                arquivo = pasta / f"{nome_voz}-{caso}-{modelo}.mp3"
+                nome = f"{nome_voz}-{caso}-{secrets.token_hex(3) if args.cego else modelo}.mp3"
+                arquivo = pasta / nome
                 arquivo.write_bytes(audio)
                 esperado = normalizar(re.sub(r"\[[^\]]*\]", " ", payload["text"]))
                 transcricao = transcrever(settings.elevenlabs_api_key, audio)
@@ -132,7 +163,12 @@ def main():
                     tags_faladas=sorted(TAGS & set(ouvido)), transcricao=transcricao)
                 registros.append(registro)
                 saida.write_text(json.dumps(registros, ensure_ascii=False, indent=1))
-                print({k: v for k, v in registro.items() if k not in ("texto_enviado", "transcricao")}, flush=True)
+                print({k: v for k, v in registro.items()
+                       if k not in ("texto_enviado", "transcricao") and not (args.cego and k == "modelo")}, flush=True)
+    if args.cego:
+        (pasta / "gabarito.json").write_text(json.dumps(
+            {r["arquivo"]: r["modelo"] for r in registros if r.get("ok")}, ensure_ascii=False, indent=1))
+        print("Ouça os arquivos antes de abrir gabarito.json e resultados.json.")
 
 
 if __name__ == "__main__":

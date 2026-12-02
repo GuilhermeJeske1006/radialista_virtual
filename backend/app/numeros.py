@@ -3,11 +3,8 @@ sintetizador de voz (ver app.tts.client, app.llm.prompt_builder), porque o eleve
 maioria dos modelos de TTS) le algarismo em portugues errado com frequencia (ver comentario em
 app.live.router._hora_certa_por_extenso, mesmo problema resolvido la' so' pra hora).
 
-Escopo deliberadamente pratico pra numero de temperatura/preco de anuncio (tipicamente de 0 a
-poucos milhares): a regra de "e" entre grupo de milhar e grupo de centena nao segue a norma
-gramatical 100% (ex.: "mil duzentos e cinquenta" sai como "mil e duzentos e cinquenta" aqui) --
-aceitavel pro caso de uso (fala de radio, nao texto formal), sem justificar o esforco de
-implementar a regra completa.
+Escopo pratico: numero de temperatura, preco de anuncio, ano e frequencia (de 0 a poucos
+milhares).
 """
 
 import re
@@ -56,7 +53,12 @@ def numero_por_extenso(numero: int) -> str:
 
     milhar, resto = divmod(numero, 1000)
     prefixo = "mil" if milhar == 1 else f"{_extenso_0_999(milhar)} mil"
-    return f"{prefixo} e {_extenso_0_999(resto)}" if resto else prefixo
+    if not resto:
+        return prefixo
+    # "e" só antes de resto menor que cem ou de centena redonda: "mil novecentos e oitenta e oito" (ano de
+    # lançamento), "mil e quinhentos", "dois mil e vinte e quatro".
+    ligacao = " e " if resto < 100 or resto % 100 == 0 else " "
+    return f"{prefixo}{ligacao}{_extenso_0_999(resto)}"
 
 
 def cardinal_feminino(numero: int) -> str:
@@ -136,6 +138,18 @@ def normalizar_texto_fala(texto: str, pronuncias: dict[str, str] | None = None) 
     # este passo esse formato passava intacto pro sintetizador.
     texto = re.sub(r"\b(\d{1,2})h\b", hora_sem_minutos, texto)
 
+    # "2 horas" pede o feminino ("duas horas"); o passo genérico abaixo escreveria "dois".
+    texto = re.sub(r"(?<![\w.,/:])(\d{1,2})(?=\s+horas?\b)", lambda m: cardinal_feminino(int(m[1])), texto)
+
+    def temperatura(m):
+        inteiro = numero_por_extenso(int(m[1]))
+        if m[2]:
+            inteiro += f" vírgula {numero_por_extenso(int(m[2]))}"
+        return f"{inteiro} graus" + (" Celsius" if m[3] else "")
+
+    # "23ºC" usa o ordinal masculino no lugar do símbolo de grau, e o passo genérico não o converte.
+    texto = re.sub(r"(?<![\w.,])(-?\d{1,2})(?:[,.](\d))?\s*[°º]\s*(C\b)?", temperatura, texto)
+
     def data_por_extenso(m):
         dia, mes, ano = map(int, m.groups())
         try:
@@ -150,6 +164,9 @@ def normalizar_texto_fala(texto: str, pronuncias: dict[str, str] | None = None) 
     texto = re.sub(r"\b(\d{2})/(\d{2})/(\d{4})\b", data_por_extenso, texto)
     texto = re.sub(r"\b(\d{1,3})[,.](\d{1,2})\s*(FM|MHz)\b",
                    lambda m: f"{numero_por_extenso(int(m[1]))} vírgula {numero_por_extenso(int(m[2]))} " + ("efe eme" if m[3].lower() == "fm" else "megahertz"), texto, flags=re.I)
+    # Frequência depois da sigla ("FM 98,3").
+    texto = re.sub(r"\bFM\s+(\d{2,3})[,.](\d)(?!\d)",
+                   lambda m: f"FM {numero_por_extenso(int(m[1]))} vírgula {numero_por_extenso(int(m[2]))}", texto)
     # Só números isolados de até seis dígitos; evita fragmentar identificadores,
     # URLs, datas e decimais que não se encaixam em um formato conhecido.
     texto = re.sub(r"(?<![\w.,/+:\-])-?\d{1,6}(?![\w/:]|[.,]\d|-\d)", lambda m: numero_por_extenso(int(m.group())), texto)

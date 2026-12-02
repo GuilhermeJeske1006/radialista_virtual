@@ -1,6 +1,6 @@
 "use client";
 
-import { informarBloco } from "../lib/blocosReproduzidos";
+import { informarBloco, cancelarBloco } from "../lib/blocosReproduzidos";
 import { limiteMusicaMs } from "../lib/limiteMusica";
 import { confirmarParticipacao } from "../lib/participacoes";
 import { relatarAsRun, statusAsRunDoBloco, type ResultadoBloco } from "../lib/asRun";
@@ -29,6 +29,7 @@ import {
   ProgramaOpcao,
   ProgramSegment,
   SegmentoPreparado,
+  TentativaFaixa,
 } from "../lib/liveTypes";
 
 declare global {
@@ -237,6 +238,20 @@ export function gerarFalaLocal(
   return { tipo, fala: falas[tipo] ?? falaGenerica };
 }
 
+// Faixas planejadas do bloco que o player tentou e nunca conseguiu iniciar.
+function anunciadasQueNaoTocaram(
+  bloco: { video_id?: string | null; titulo_musica?: string | null; musicas?: MusicaBloco[] },
+  tentativas: TentativaFaixa[],
+): string[] {
+  const planejadas = bloco.musicas?.length
+    ? bloco.musicas
+    : [{ video_id: bloco.video_id ?? "", titulo: bloco.titulo_musica ?? "" }];
+  return planejadas
+    .filter((m) => tentativas.some((t) => t.video_id === m.video_id)
+      && !tentativas.some((t) => t.video_id === m.video_id && t.iniciou))
+    .map((m) => m.titulo);
+}
+
 export function useLiveEngine() {
   const recuperacaoTextoRef = useRef(new RecuperacaoAoVivo());
   const recuperacaoVozRef = useRef(new RecuperacaoAoVivo());
@@ -338,6 +353,7 @@ export function useLiveEngine() {
   const filaPreparoRef = useRef<FilaPreparo<ContextoPreparo, TextoPreparado, SegmentoPreparado> | null>(null);
   const gravacaoBlobsRef = useRef<Blob[]>([]);
   const falhasBlocoRef = useRef<string[]>([]);
+  const tentativasBlocoRef = useRef<TentativaFaixa[]>([]);
   // Captura do áudio da aba (música + fala + vinhetas como foram ao ar). null = sem captura:
   // o export cai no fallback de só falas/vinhetas TTS (gravacaoBlobsRef).
   const gravacaoAbaRef = useRef<GravacaoAba | null>(null);
@@ -1084,7 +1100,7 @@ export function useLiveEngine() {
     // chamado quando a musica fica AUDIVEL (depois do unMute, nunca com a pagina sem interacao) --
     // e' o gatilho da fala sobre a introducao (ver falarSobreIntroducao).
     aoFicarAudivel?: () => void,
-  ): Promise<{ segundos: number; falha?: string; iniciou?: boolean }> {
+  ): Promise<{ segundos: number; falha?: string; iniciou?: boolean; concluiu?: boolean }> {
     const TIMEOUT_SEGURANCA_MS = limiteMusicaMs(duracaoSegundos, inicioSegundos, fimSegundos);
     const POLL_FIM_MS = 500;
     const inicio = Date.now();
@@ -1147,7 +1163,7 @@ export function useLiveEngine() {
           setMusicaAtual(null);
           setMusicaFimSegundos(null);
           setEstagioAtual("idle");
-          resolvePromise({ segundos: (Date.now() - inicio) / 1000, falha, iniciou: comecou });
+          resolvePromise({ segundos: (Date.now() - inicio) / 1000, falha, iniciou: comecou, concluiu });
         };
         timeoutId = setTimeout(() => finalizar(false, "tempo_excedido"), TIMEOUT_SEGURANCA_MS);
         musicStopRef.current = () => finalizar();
@@ -1204,6 +1220,8 @@ export function useLiveEngine() {
           if (fimSegundos != null) {
             let fadeIniciado = fimSegundos - FADE_MUSICA_SAIDA_S <= inicioSegundos;
             intervaloFimId = setInterval(() => {
+              // antes de esta faixa comecar, a posicao do player ainda e' a da anterior
+              if (!comecou) return;
               const atual = musicPlayerRef.current?.getCurrentTime?.();
               if (typeof atual !== "number") return;
               if (!fadeIniciado && atual >= fimSegundos - FADE_MUSICA_SAIDA_S) {
@@ -1234,7 +1252,11 @@ export function useLiveEngine() {
                 else if (musicDesmutadoRef.current && Date.now() - ultimoAvanco >= 20000) finalizar(false, "reproducao_travou");
               }, 2000);
             }
-            if (evento.data === window.YT.PlayerState.ENDED) finalizar(true);
+            if (evento.data === window.YT.PlayerState.ENDED) {
+              // o player e' o mesmo para todas as faixas: um fim que chega antes de esta comecar e' da anterior
+              if (comecou) finalizar(true);
+              else console.warn("Retorno atrasado da faixa anterior ignorado:", videoId, titulo);
+            }
             // so' desmuta/inicia o fade cruzado quando a musica realmente comecar a tocar --
             // ver o mesmo cuidado no player de fundo (aoMudarEstadoFundo) sobre por que
             // desmutar cedo demais cancela o autoplay de volta pra UNSTARTED.
@@ -1374,6 +1396,12 @@ export function useLiveEngine() {
         tentativa === 0 ? falaSobreIntro?.aoFicarAudivel : undefined,
       );
       segundos += resultado.segundos;
+      tentativasBlocoRef.current.push({
+        video_id: atual.video_id, titulo: atual.titulo,
+        resultado: resultado.falha ? "falhou" : resultado.concluiu ? "concluida" : "interrompida",
+        iniciou: resultado.iniciou === true, motivo: resultado.falha ?? null,
+        segundos: Math.round(resultado.segundos * 1000) / 1000, substituta: tentativa > 0,
+      });
       if (resultado.falha) falhasBlocoRef.current.push(resultado.falha);
       if (falaSobreIntro && !falaSobreIntro.iniciada && resultado.falha && ativa()) {
         await falaSobreIntro.falarAntes();
@@ -1389,6 +1417,8 @@ export function useLiveEngine() {
         descartarPreparo();
       } catch (err) {
         console.error("Sem musica substituta pra faixa que nao tocou:", atual.video_id, err);
+        // os textos prontos contavam com esta faixa
+        descartarPreparo();
         return segundos;
       }
       if (!ativa()) return segundos;
@@ -1399,10 +1429,11 @@ export function useLiveEngine() {
   // o locutor so anuncia a 1a faixa quando emenda [BLOCO_MUSICAS:N] (ver gerarProximaFala),
   // entao sem isso a IA nunca sabe o que emendou depois dela pra poder comentar assim que
   // a sequencia acabar (ver instrucao correspondente em app.live.router).
-  function linhaMusicasHistorico(fala: { musicas?: MusicaBloco[] }): string {
-    if (!fala.musicas || fala.musicas.length === 0) return "";
+  function linhaMusicasHistorico(fala: { musicas?: MusicaBloco[]; nao_tocaram?: string[] }): string {
+    const perdidas = fala.nao_tocaram?.length ? ` [Anunciada e não tocou: ${fala.nao_tocaram.join(", ")}]` : "";
+    if (!fala.musicas || fala.musicas.length === 0) return perdidas;
     const lista = fala.musicas.map((m) => (m.canal ? `${m.titulo} - ${m.canal}` : m.titulo)).join(", ");
-    return ` [Música(s) tocada(s) nesse bloco: ${lista}]`;
+    return ` [Música(s) tocada(s) nesse bloco: ${lista}]${perdidas}`;
   }
 
   function adicionarFala(segmento: Omit<ProgramSegment, "id">) {
@@ -1702,6 +1733,7 @@ export function useLiveEngine() {
         gerarTexto: (contexto) => prepararTexto(contexto, () => fila.ativa),
         prepararAudio: (texto, contexto) => prepararAudio(texto, contexto, () => fila.ativa),
         contaNaAntecedencia: ({ segmento }) => segmento.tipo !== "vinheta",
+        aoCancelar: ({ segmento }) => { void cancelarBloco(segmento); },
         avancar: (contexto, { segmento }) => segmento.tipo === "encerramento" ? null : ({
           ...contexto,
           historicoBase: [segmento, ...contexto.historicoBase].slice(0, 20),
@@ -1760,6 +1792,7 @@ export function useLiveEngine() {
     // preparada (busca no backend nao e' cancelavel) -- descarta em vez de por no ar,
     // senao a transmissao "pausada" segue falando/tocando musica mesmo assim.
     if (!preparado || !programaAtivoRef.current || execucaoAtualRef.current !== minhaExecucao) {
+      if (preparado) void cancelarBloco(preparado.segmento);
       if (preparado?.audioUrl) URL.revokeObjectURL(preparado.audioUrl);
       preparado?.audiosFalas?.forEach((a) => a.url && URL.revokeObjectURL(a.url));
       if (execucaoAtualRef.current === minhaExecucao) {
@@ -1788,6 +1821,7 @@ export function useLiveEngine() {
       if (preparado.audioUrl) URL.revokeObjectURL(preparado.audioUrl);
       preparado.audiosFalas?.forEach((a) => a.url && URL.revokeObjectURL(a.url));
       atualizarDuracaoFala(novaFala.id, 0);
+      void cancelarBloco(novaFala);
       if (novaFala.pedido_id && novaFala.pedido_token && novaFala.pedido_programa_id) {
         try {
           await confirmarParticipacao(novaFala, "interrompido");
@@ -1804,6 +1838,7 @@ export function useLiveEngine() {
       setErro("Não foi possível assumir a reprodução deste bloco. Confira se há outro player transmitindo.");
       programaAtivoRef.current = false;
       setProgramaAtivo(false);
+      void cancelarBloco(novaFala);
       if (preparado.audioUrl) URL.revokeObjectURL(preparado.audioUrl);
       preparado.audiosFalas?.forEach(a => a.url && URL.revokeObjectURL(a.url));
       return;
@@ -1823,6 +1858,7 @@ export function useLiveEngine() {
     let falaDoBlocoConcluida = !novaFala.fala.trim();
     let linhasConcluidas = 0;
     falhasBlocoRef.current = [];
+    tentativasBlocoRef.current = [];
     const faixasExecutadas: MusicaBloco[] = [];
 
     if (novaFala.video_id) {
@@ -1937,6 +1973,7 @@ export function useLiveEngine() {
         motivo: falhasBlocoRef.current[0] ?? (resultadoBloco === "falhou" ? "audio_incompleto" : undefined),
         falhas: falhasBlocoRef.current.slice(0, 8),
         faixas_executadas: faixasExecutadas,
+        tentativas: novaFala.video_id ? tentativasBlocoRef.current.slice(0, 8) : undefined,
       });
     } catch {
       setErro("O resultado deste bloco não foi confirmado. O contexto do atendimento não foi atualizado.");
@@ -1946,6 +1983,7 @@ export function useLiveEngine() {
       const atualizadas = falasProgramaRef.current.map(f => f.id === novaFala.id ? {
         ...f, musicas: faixasExecutadas, video_id: faixasExecutadas[0]?.video_id ?? null,
         titulo_musica: faixasExecutadas[0]?.titulo ?? null,
+        nao_tocaram: novaFala.fala.trim() ? anunciadasQueNaoTocaram(novaFala, tentativasBlocoRef.current) : [],
       } : f);
       falasProgramaRef.current = atualizadas;
       setFalasPrograma(atualizadas);

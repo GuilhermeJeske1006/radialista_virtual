@@ -16,6 +16,7 @@ from typing import Callable
 from pydantic import BaseModel
 
 from app.config.settings import settings
+from app.live import bordoes
 from app.live.formato import contar_palavras
 from app.live.oralidade import instrucao_de_oralidade
 from app.live.orcamento import (
@@ -206,7 +207,8 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
     avisos_oralidade = _avisos_oralidade(fala, ctx)
     instrucao_oralidade = instrucao_de_oralidade(avisos_oralidade)
     from app.live.musical_curado import ativo as curado_ativo, avisos_editoriais
-    editorial = avisos_editoriais(fala, ctx.memoria.historico) if curado_ativo(programa) else []
+    editorial = avisos_editoriais(fala, ctx.memoria.historico,
+                                  bordoes.saturadas(programa.id, ctx.tempo.instante)) if curado_ativo(programa) else []
     # Atribuição só é checada quando há UM fato central na pauta -- escalada lista várias manchetes.
     falta_atribuicao = (
         categoria in _CATEGORIAS_NOTICIA_LIKE

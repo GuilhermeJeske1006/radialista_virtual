@@ -1,0 +1,80 @@
+"""Plano do Flashback: relatório da edição, mistura por década/origem e conferência do catálogo."""
+import datetime
+
+from app.live import classificacao
+from app.live.relatorio_edicao import relatorio
+from app.models.canal_whatsapp import BlocoReproduzido
+from app.models.musica import Musica
+from app.models.programa import Programa
+from app.live.validar_catalogo import conferir
+from app.models.radio_config import RadioConfig
+
+TABELA = {
+    classificacao.chave(a, t): {"decada": d, "origem": o}
+    for a, t, d, o in [("A", "um", "1980", "internacional"), ("B", "dois", "1990", "nacional"),
+                       ("C", "tres", "1970", "internacional"), ("D", "quatro", "1980", "nacional")]
+}
+
+
+def test_mistura_traz_primeiro_a_decada_e_a_origem_em_falta(monkeypatch):
+    monkeypatch.setattr(classificacao, "tabela", lambda: TABELA)
+    pool = [("B", "dois"), ("C", "tres"), ("D", "quatro"), ("A", "um")]
+    assert classificacao.ordenar_por_mistura(pool, [])[0] == ("D", "quatro")          # anos 80 e nacional
+    depois = classificacao.ordenar_por_mistura(pool, [("D", "quatro"), ("D", "quatro")])
+    assert depois[0] in (("B", "dois"), ("C", "tres"))                                # outra década
+    sem_ficha = [("X", "x"), ("B", "dois")]
+    assert classificacao.ordenar_por_mistura(sem_ficha, [])[0] == ("X", "x")
+    assert any(a.startswith("década 1980") for a in classificacao.desvios([("B", "dois")]))
+
+
+def _programa(db, account):
+    radio = RadioConfig(account_id=account.id, timezone="America/Sao_Paulo")
+    db.add(radio)
+    db.flush()
+    p = Programa(radio_config_id=radio.id, nome="Flashback", horario_inicio=datetime.time(12),
+                 horario_fim=datetime.time(14), estrutura_blocos=[])
+    db.add(p)
+    db.commit()
+    return p
+
+
+def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
+    programa = _programa(db_session, account)
+    data = datetime.date(2026, 12, 2)
+
+    def bloco(numero, estado, fala, reproducao, musica=None):
+        db_session.add(BlocoReproduzido(
+            account_id=account.id, programa_id=programa.id, ocorrencia=f"{programa.id}:{data}", token=str(numero),
+            tipo="musica" if musica else "comentario", fala=fala, estado=estado, reproducao=reproducao,
+            musica=musica or {}))
+
+    def tocou(hora, **extra):
+        return {"inicio_em": f"2026-12-02T{hora}:00+00:00", "fim_em": f"2026-12-02T{hora}:30+00:00", **extra}
+
+    bloco(1, "concluido", "Depois do almoço, obrigado pela mensagem!", tocou("15:00"))
+    bloco(2, "concluido", "", tocou("15:01", anuncio_divergente=True, tentativas=[
+        {"titulo": "One", "resultado": "falhou", "motivo": "erro_150", "substituta": False},
+        {"titulo": "Africa", "resultado": "concluida", "substituta": True}]),
+          {"planejadas": [{"video_id": "v2", "titulo": "Africa", "canal": "Toto"}],
+           "executadas": [{"video_id": "v2", "titulo": "Africa"}]})
+    bloco(3, "concluido", "", tocou("15:10"), {"executadas": [{"video_id": "v3", "titulo": "Rosanna", "canal": "Toto"}]})
+    bloco(4, "cancelado", "Fala descartada, depois.", {"motivo": "preparo_descartado"})
+    db_session.commit()
+
+    r = relatorio(db_session, programa, data, "America/Sao_Paulo")
+    assert r["blocos"] == {"concluido": 3, "cancelado": 1}
+    assert r["falas_no_ar"] == 1 and r["musicas_executadas"] == 2 and r["substitutas"] == 1
+    assert r["falhas_de_faixa"] == ["One: erro_150"] and len(r["anuncios_divergentes"]) == 1
+    assert r["falas_agradecendo_sem_pedido"] == ["Depois do almoço, obrigado pela mensagem!"]
+    assert r["repeticoes"] == {"depois": 1, "almoço": 1, "aumenta esse volume": 0}
+    assert r["artista_repetido_cedo"] == ["Toto - Rosanna: 9 min"] and r["ultimo_fim_local"] == "12:10:30"
+
+
+def test_conferencia_do_catalogo_aponta_o_que_falta(db_session):
+    db_session.add(Musica(titulo="One", artista="U2", titulo_normalizado="one", artista_normalizado="u2",
+                          youtube_video_id="v1", youtube_titulo="U2 - One (Live)", youtube_canal="U2VEVO"))
+    db_session.commit()
+    achados = conferir(db_session, [("U2", "One"), ("NSYNC", "I Want You Back"), ("*NSYNC", "I Want You Back")])
+    assert achados["sem_duracao"] == ["U2 - One"] and achados["nao_e_estudio"]
+    assert achados["obra_duplicada"] == ["*NSYNC - I Want You Back | NSYNC - I Want You Back"]
+    assert len(achados["sem_video"]) == 2

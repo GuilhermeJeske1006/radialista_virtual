@@ -1,0 +1,110 @@
+"""Relatório de uma edição do programa, a partir de blocos_reproduzidos: o que tocou, o que falhou e o que os critérios
+de aceite do plano do Flashback pedem para contar. Somente leitura:
+
+    python -m app.live.relatorio_edicao --programa-id 3 --data 2026-12-02
+
+O custo da mesma janela sai de scripts/custo_log.py --programa 3."""
+import argparse
+import datetime
+import json
+from collections import Counter
+from zoneinfo import ZoneInfo
+
+from app.db.database import SessionLocal
+from app.live import bordoes, classificacao
+from app.live.identidade_musical import normalizar
+from app.live.musical_curado import INTERVALO_ARTISTA_MIN
+from app.live.participacao import NomesParticipacao, mencoes_participacao
+from app.models.canal_whatsapp import BlocoReproduzido
+from app.models.fila_ao_vivo import FilaAoVivo
+from app.models.programa import Programa
+from app.models.radio_config import RadioConfig
+
+EXPRESSOES_CONTADAS = ("depois", "almoço", "aumenta esse volume")
+
+
+def _utc(valor: datetime.datetime) -> datetime.datetime:
+    return valor if valor.tzinfo else valor.replace(tzinfo=datetime.timezone.utc)
+
+
+def _instante(texto: str | None) -> datetime.datetime | None:
+    return _utc(datetime.datetime.fromisoformat(texto)) if texto else None
+
+
+def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
+    ocorrencia = f"{programa.id}:{data.isoformat()}"
+    blocos = db.query(BlocoReproduzido).filter_by(programa_id=programa.id, ocorrencia=ocorrencia) \
+        .order_by(BlocoReproduzido.id).all()
+    reproducoes = [(b, b.reproducao or {}) for b in blocos]
+    # Foi ao ar o que o player começou a tocar; preparo descartado fica só na contagem de estados.
+    no_ar = [(b, r) for b, r in reproducoes if r.get("inicio_em")]
+    falas = [b.fala for b, _ in no_ar if b.fala.strip() and b.tipo not in ("vinheta", "patrocinador")]
+    inicios = [_instante(r["inicio_em"]) for _, r in no_ar]
+    horas = max(1.0, (max(inicios) - min(inicios)).total_seconds() / 3600) if inicios else 1.0
+
+    tentativas = [(b, t) for b, r in no_ar for t in r.get("tentativas") or ()]
+    planejadas = {f["video_id"]: f for b, _ in reproducoes for f in (b.musica or {}).get("planejadas") or ()}
+    # O painel nem sempre manda o artista da faixa executada: vem da planejada com o mesmo vídeo.
+    obras = [(f.get("canal") or planejadas.get(f["video_id"], {}).get("canal", ""), f["titulo"],
+              _instante(r.get("fim_em"))) for b, r in no_ar for f in (b.musica or {}).get("executadas") or ()]
+
+    pedidos = db.query(FilaAoVivo).filter_by(programa_id=programa.id).all()
+    pedidos = [p for p in pedidos if p.criado_em and _utc(p.criado_em).astimezone(ZoneInfo(timezone)).date() == data]
+    nomes = NomesParticipacao(ja_atendidos=tuple(p.nome for p in pedidos if p.nome and p.estado == "executado"))
+    sem_pedido = [fala for fala in falas
+                  if any(m.regra == "participacao_simulada" for m in mencoes_participacao(fala, nomes))]
+
+    normalizadas = [f" {normalizar(f)} " for f in falas]
+    repeticoes = {e: sum(f" {normalizar(e)} " in f for f in normalizadas) for e in EXPRESSOES_CONTADAS}
+
+    separacao = []
+    ultima_por_artista: dict[str, datetime.datetime] = {}
+    for artista, titulo, quando in obras:
+        nome = normalizar(artista).replace(" ", "")
+        if not nome or quando is None:
+            continue
+        anterior = ultima_por_artista.get(nome)
+        if anterior and (quando - anterior).total_seconds() < INTERVALO_ARTISTA_MIN * 60:
+            separacao.append(f"{artista} - {titulo}: {round((quando - anterior).total_seconds() / 60)} min")
+        ultima_por_artista[nome] = quando
+
+    fim = max((_instante(r.get("fim_em")) for _, r in no_ar if r.get("fim_em")), default=None)
+    pares = [(a, t) for a, t, _ in obras]
+    return {
+        "ocorrencia": ocorrencia,
+        "blocos": dict(Counter(b.estado for b in blocos)),
+        "falas_no_ar": len(falas),
+        "falas_por_hora": round(len(falas) / horas, 1),
+        "musicas_executadas": len(obras),
+        "falhas_de_faixa": [f"{t['titulo']}: {t.get('motivo') or t['resultado']}" for _, t in tentativas
+                            if t["resultado"] == "falhou"],
+        "substitutas": sum(1 for _, t in tentativas if t.get("substituta")),
+        "anuncios_divergentes": [b.id for b, r in no_ar if r.get("anuncio_divergente")],
+        "retornos_tardios": [b.id for b, r in no_ar if r.get("tardios")],
+        "sem_retorno": [b.id for b, r in no_ar if b.estado == "reproduzindo"],
+        "pedidos": len(pedidos),
+        "falas_agradecendo_sem_pedido": sem_pedido,
+        "repeticoes": repeticoes,
+        "limite_por_hora": bordoes.LIMITE_POR_HORA,
+        "artista_repetido_cedo": separacao,
+        "distribuicao": classificacao.distribuicao(pares),
+        "desvios_da_mistura": classificacao.desvios(pares),
+        "ultimo_fim_local": fim.astimezone(ZoneInfo(timezone)).strftime("%H:%M:%S") if fim else None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--programa-id", type=int, required=True)
+    parser.add_argument("--data", type=datetime.date.fromisoformat, required=True)
+    args = parser.parse_args()
+    with SessionLocal() as db:
+        programa = db.get(Programa, args.programa_id)
+        if programa is None:
+            raise SystemExit("Programa não encontrado")
+        timezone = db.get(RadioConfig, programa.radio_config_id).timezone
+        print(json.dumps(relatorio(db, programa, args.data, timezone), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

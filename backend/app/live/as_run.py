@@ -37,6 +37,9 @@ def confirmar_evento(db: Session, account_id: int, programa_id: int, evento_id: 
     evento = db.query(AsRunEvento).filter_by(id=evento_id, account_id=account_id, programa_id=programa_id).first()
     if evento is None:
         return None
+    # O primeiro desfecho vale: retorno repetido ou atrasado não reescreve o que já foi registrado.
+    if evento.status != "enviado":
+        return evento
     evento.status = status
     evento.confirmado_em = datetime.datetime.now(datetime.timezone.utc)
     db.commit()

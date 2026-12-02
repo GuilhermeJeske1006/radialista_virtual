@@ -13,6 +13,7 @@ tem regras e a referência ao dado ("dado noticia:12").
 """
 
 import dataclasses
+import re
 from typing import TYPE_CHECKING
 
 from app.dados.fontes import bloco_de_dados, extra_faixa, extra_ouvinte, no_bloco
@@ -304,9 +305,18 @@ _REGRAS_GERAIS = [
 ]
 
 
+_NAO_TOCOU_RE = re.compile(r"\[Anunciada e não tocou: (.+?)\]")
+
+
 def _memoria(ctx: "ContextoEmissao") -> list[str]:
     linhas: list[str] = []
     m, v, categoria = ctx.memoria, ctx.variacoes, ctx.categoria
+    perdida = _NAO_TOCOU_RE.search(m.historico[-1]) if m.historico else None
+    if perdida:
+        linhas.append(
+            f"A faixa anunciada no bloco anterior ({perdida[1]}) NÃO tocou: não fale dela como se tivesse tocado. "
+            "Se couber, faça uma transição neutra em uma frase curta, sem explicar problema técnico."
+        )
     if categoria != "musica" and m.ultima_categoria == "musica" and m.historico:
         # Bloco anterior foi de musica: a linha do historico carrega titulo+canal de TODAS as faixas.
         linhas.append(

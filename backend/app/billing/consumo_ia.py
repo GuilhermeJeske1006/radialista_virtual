@@ -26,6 +26,16 @@ def reservar(tipo, modelo, usd=0, *, unidades_max=None):
         raise
 
 
+def origem_do_uso() -> str:
+    """Campos de atribuição das linhas `llm_consumo` e `tts_consumo`: conta, programa, funcionalidade, operação e
+    isenção. Vale também para conta isenta, que não gera registro no ledger (o custo dela é absorvido)."""
+    conta = atual.get()
+    if conta is None:
+        return "conta=- programa=- funcionalidade=- operacao=- isenta=0"
+    return (f"conta={conta.id or '-'} programa={conta.programa_id or '-'} "
+            f"funcionalidade={conta.funcionalidade or '-'} operacao={conta.operacao} isenta={int(not conta.faturavel)}")
+
+
 def concluir(identificador, usd=0, unidades=None, *, entregue=None, request_id=None):
     if identificador is None:
         return

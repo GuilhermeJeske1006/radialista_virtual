@@ -7,7 +7,7 @@ from anthropic import AuthenticationError, BadRequestError, PermissionDeniedErro
 from fastapi import HTTPException
 from redis.exceptions import RedisError
 
-from app.billing.consumo_ia import concluir, reservar, falhar
+from app.billing.consumo_ia import concluir, reservar, falhar, origem_do_uso
 from app.billing.contexto_ia import atual
 from app.config.redis_client import redis_client, redis_sessao
 from app.config.settings import settings
@@ -166,6 +166,8 @@ def criar_mensagem(client, **kwargs):
             timeout_s=float(timeout), entrada=estimativa, saida=kwargs["max_tokens"])
     except Exception as exc:
         falhar(reserva)
+        # Sem unidades devolvidas (timeout, queda): o provedor pode ter cobrado; fica pendente de conciliação.
+        logger.warning("llm_pendente modelo=%s motivo=%s %s", model, type(exc).__name__, origem_do_uso())
         # A Anthropic responde 400 quando o saldo do provedor acaba. Sem tradução,
         # essa exceção chega ao painel como 500 e esconde a causa da fala local.
         motivo = _erro_de_credencial(exc)
@@ -185,8 +187,8 @@ def criar_mensagem(client, **kwargs):
         coef_leitura = settings.ia_coef_cache_leitura.get(model, 0.1)
         custo = (entrada * (ins + 1.25 * writes + coef_leitura * reads) + saida * outs) / 1_000_000 + buscas * 0.01
         concluir(reserva, custo, {"entrada": ins, "saida": outs, "cache_write": writes, "cache_read": reads, "buscas": buscas}, entregue=False if getattr(resposta, "stop_reason", None) == "refusal" else None, request_id=getattr(resposta, "id", None))
-        logger.info("llm_consumo modelo=%s entrada=%s saida=%s cache_write=%s cache_read=%s usd=%.6f",
-                    model, ins, outs, writes, reads, custo)
+        logger.info("llm_consumo modelo=%s entrada=%s saida=%s cache_write=%s cache_read=%s usd=%.6f %s request_id=%s",
+                    model, ins, outs, writes, reads, custo, origem_do_uso(), getattr(resposta, "id", None) or "-")
     else:
         falhar(reserva)
     return resposta

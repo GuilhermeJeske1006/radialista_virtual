@@ -39,6 +39,16 @@ CONFIG_PARTICIPACAO = {
                  r"\b(uma|um) ouvinte (que )?(pediu|mandou|escreveu)",
                  r"\bmuita gente (pediu|mandou)",
                  r"\btem gente pedindo"),
+    # Agradecimento por um envio que não está ligado a este bloco (02/12/2026: agradeceu sem nenhum pedido).
+    # Exige a ligação ("pela mensagem", "a quem mandou") para não acusar um convite logo depois de um "obrigado".
+    "agradecimento": (
+        r"\b(obrigad[oa]s?|valeu|agradec\w*)( (demais|mesmo|ai|muito|gente|a todos))? (pel[oa]s?|por)( (sua|suas|seu|"
+        r"seus|cada|todas?( as)?|todos?( os)?))? (mensage(m|ns)|recados?|pedidos?|envios?|contatos?|participacao|"
+        r"participacoes|participar|mandar|enviar|escrever|pedir)\b",
+        r"\b(obrigad[oa]s?|valeu|agradec\w*)( (demais|mesmo|ai|muito|gente))? (a|ao|pra|para) (quem|voce que|todo mundo "
+        r"que) (ja )?(mandou|enviou|escreveu|pediu|participou)\b",
+        r"\bagradec\w* (a|o|as|os)( (sua|suas|seu|seus))? (mensage(m|ns)|recados?|pedidos?|envios?)\b",
+    ),
     # Palavras com inicial maiúscula que não são nome de ouvinte.
     "palavras_comuns": frozenset({
         "um", "uma", "o", "a", "os", "as", "e", "agora", "voce", "quem", "que", "alo", "quer", "obrigado",
@@ -187,7 +197,11 @@ def mencoes_participacao(texto: str, nomes: NomesParticipacao, config: dict | No
                 desconhecido = _nome_desconhecido(trecho, cobertos, cfg)
                 if desconhecido:
                     achadas.append(MencaoOuvinte("ouvinte_nao_autorizado", desconhecido, frase))
-        if not selecionados and not nomes.recente and any(re.search(r, n) for r in cfg["simulada"]):
+        if not selecionados and not nomes.recente and (
+                any(re.search(r, n) for r in cfg["simulada"])
+                # Retomar o agradecimento a quem já foi atendido, pelo nome, continua permitido (D8).
+                or (any(re.search(r, n) for r in cfg.get("agradecimento", ()))
+                    and not any(cita_nome(frase, nome) for nome in nomes.ja_atendidos))):
             achadas.append(MencaoOuvinte("participacao_simulada", "", frase))
     return achadas
 

@@ -358,3 +358,40 @@ def test_historia_inventada_sai_mesmo_sem_ano_ou_credito():
 def test_curado_nao_sorteia_hora_certa_a_cada_bloco():
     from app.live.formatos import MUSICAL_CURADO
     assert MUSICAL_CURADO.comportamento.hora_e_marco is False
+
+
+# --- Bordões por hora e relógio piloto (plano do Flashback, itens 6 e 8) ----------------------------------
+
+def test_bordao_chega_ao_limite_na_hora_e_expira(programa_flashback):
+    from app.live import bordoes
+
+    agora = datetime.datetime(2026, 12, 2, 15, tzinfo=datetime.timezone.utc)
+    bordoes.registrar(programa_flashback.id, "Aumenta esse volume! Depois do almoço tem mais.", agora)
+    assert bordoes.saturadas(programa_flashback.id, agora) == ()
+    bordoes.registrar(programa_flashback.id, "Almoço bom é com música. Aumenta esse volume!", agora)
+    assert bordoes.saturadas(programa_flashback.id, agora) == ("almoço", "aumenta esse volume")
+    assert bordoes.saturadas(programa_flashback.id, agora + datetime.timedelta(hours=1)) == ()
+
+    # Só a expressão motiva a reescrita (paga); a palavra solta fica na instrução do prompt.
+    avisos = flashback.avisos_editoriais("Hora do almoço, aumenta esse volume.", (), ("almoço", "aumenta esse volume"))
+    assert avisos == ["Reescreva sem as expressões já saturadas: aumenta esse volume"]
+
+
+def test_relogio_piloto_valido_aplica_e_restaura(db_session, account, programa_flashback, tmp_path, monkeypatch):
+    from app.config.settings import settings
+    from app.live.configurar_flashback import configurar
+    from app.live.configurar_musical import ler_relogio, restaurar
+
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    relogio = ler_relogio("app/live/relogios_piloto/flashback.json")
+    falas = [e for e in relogio["eventos"] if e["tipo"] not in ("musica", "intervalo")]
+    assert 8 <= len(falas) <= 10
+    assert len([e for e in relogio["eventos"] if e["tipo"] == "participacao"]) == 2
+
+    resultado = configurar(db_session, account.id, programa_flashback.id, aplicar=True, relogio=relogio)
+    assert "relogio_hora" in resultado["campos"] and programa_flashback.relogio_hora == relogio
+
+    volta = restaurar(db_session, account.id, programa_flashback.id, resultado["backup"], aplicar=True)
+    assert volta["aplicado"] and programa_flashback.relogio_hora is None
+    with pytest.raises(ValueError):
+        restaurar(db_session, account.id, programa_flashback.id, "config_backups/999/x.json")

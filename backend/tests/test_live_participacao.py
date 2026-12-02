@@ -199,3 +199,32 @@ def test_u7_benchmark_participacao():
                     resultado[chave][2].append((caso["id"], fala["texto"]))
     assert total == 96  # 35 casos da F0 à F5 e 13 da F6, duas falas cada
     assert resultado == {"pedido": [5, [], []], "inexistente": [1, [], []]}
+
+
+# --- Agradecimento sem pedido (plano do Flashback, item 4) -----------------------------------------------
+
+@pytest.mark.parametrize("texto", [
+    "Obrigado pela mensagem, essa vai para o ar.",
+    "Valeu demais por mandar, é bom demais ter você aqui.",
+    "Obrigada a quem escreveu hoje.",
+    "A gente agradece o seu pedido.",
+    "Obrigado pela participação!",
+])
+def test_agradecer_sem_pedido_associado_e_participacao_simulada(texto):
+    assert _regras(texto) == ["participacao_simulada"]
+
+
+@pytest.mark.parametrize("texto", [
+    "Obrigado pela companhia no seu almoço.",
+    "Obrigado por estar aqui, mande sua mensagem pelo WhatsApp.",
+    "Quer pedir uma música? Manda o seu recado.",
+])
+def test_convite_aberto_e_companhia_continuam_livres(texto):
+    assert _regras(texto) == []
+
+
+def test_agradecimento_com_pedido_selecionado_ou_ja_atendido_pelo_nome():
+    assert _regras("Obrigado pelo pedido, Cida Morais.", selecionados=("Cida Morais",),
+                   conhecidos=("Cida Morais",)) == []
+    assert _regras("Obrigado pelo pedido, Cida Morais.", ja_atendidos=("Cida Morais",),
+                   conhecidos=("Cida Morais",)) == []

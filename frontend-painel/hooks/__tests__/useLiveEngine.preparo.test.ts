@@ -31,12 +31,20 @@ class AudioTeste {
 }
 const musicas: MusicaTeste[] = [];
 class MusicaTeste {
-  constructor(_id: string, public config: { events: { onStateChange: (evento: { data: number }) => void } }) {
+  constructor(_id: string, public config: { events: { onStateChange: (evento: { data: number; target: MusicaTeste }) => void } }) {
     musicas.push(this);
   }
   stopVideo() {}
   destroy() {}
-  terminar() { this.config.events.onStateChange({ data: 0 }); }
+  mute() {}
+  unMute() {}
+  setVolume() {}
+  playVideo() {}
+  // como no YouTube, o fim so' chega depois de a faixa ter comecado
+  terminar() {
+    this.config.events.onStateChange({ data: 1, target: this });
+    this.config.events.onStateChange({ data: 0, target: this });
+  }
 }
 
 beforeEach(() => {
