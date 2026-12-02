@@ -2330,16 +2330,16 @@
       "bloco": "encerramento",
       "bloco_n": 26,
       "categoria": "encerramento",
-      "chamadas_llm": 1,
+      "chamadas_llm": 2,
       "cortado": false,
       "cortado_s": 0.0,
-      "duracao_estimada_backend_s": 55.45,
-      "duracao_medida_s": 55.45,
-      "duracao_prevista_backend_s": 58.35,
-      "duracao_prevista_s": 49.63,
+      "duracao_estimada_backend_s": 51.72,
+      "duracao_medida_s": 51.72,
+      "duracao_prevista_backend_s": 54.62,
+      "duracao_prevista_s": 46.3,
       "fala_ajuste": "nenhum",
-      "fim": "2026-11-10T14:59:56-03:00",
-      "fim_s": 3596.48,
+      "fim": "2026-11-10T14:59:52-03:00",
+      "fim_s": 3592.75,
       "formato": "popular_sertanejo",
       "gerado_em_s": 3500.87,
       "inicio": "2026-11-10T14:59:01-03:00",
@@ -2362,7 +2362,7 @@
         "max": 56.0,
         "min": 46.0
       },
-      "palavras": 134,
+      "palavras": 125,
       "participacao": {
         "regras": [],
         "so_pelo_legado": false
@@ -2404,12 +2404,26 @@
         "puladas": [],
         "segundos_ate_hard_time": null
       },
-      "revisada": false,
+      "revisada": true,
       "sinteses_tts": 1,
-      "texto": "Aqui é Zeca Porteira, fechando Prosa e Viola de hoje. A tarde ficou melhor com a sua companhia. Cuide de você e de quem está por perto. Obrigado a quem mandou recado e a quem só ouviu. Se alguma música marcou a sua tarde, guarda ela com você. Que a próxima hora do seu dia seja leve. Segue firme no seu dia, com calma e com cuidado. Leva uma música boa na cabeça. O rádio fica melhor quando tem alguém do outro lado. Foi bom dividir este tempo com quem está ouvindo agora. Foi uma alegria fazer esta trilha com você. A Rádio Ipê Dourado segue no ar. A gente se despede com a sensação de dever cumprido. Que o resto do dia seja tranquilo. Quem estava em casa, bom descanso. Valeu pela companhia.",
+      "texto": "Aqui é Zeca Porteira, fechando Prosa e Viola de hoje. Cada minuto desta hora valeu a pena. Cada pessoa que deixou o rádio ligado fez parte disto. Quem chegou no meio do caminho, obrigado também. Teve música para todos os gostos nesta hora. Quem estava no trabalho, bom fim de expediente. Fica o agradecimento de toda a equipe da Rádio Ipê Dourado. Se alguma música marcou a sua tarde, guarda ela com você. Foi bom dividir este tempo com quem está ouvindo agora. Que a próxima hora do seu dia seja leve. A gente se despede com a sensação de dever cumprido. A Rádio Ipê Dourado segue no ar. Quem estava em casa, bom descanso. Leva uma música boa na cabeça. Obrigado e até logo.",
       "tipo": "fala",
       "tom": "energico",
-      "validacao_fala": null,
+      "validacao_fala": {
+        "acao": "mencao_removida",
+        "violacoes": [
+          {
+            "ref_id": "",
+            "regra": "participacao_simulada",
+            "trecho": "Obrigado a quem mandou recado e a quem só ouviu."
+          },
+          {
+            "ref_id": "",
+            "regra": "participacao_simulada",
+            "trecho": "Obrigado a quem mandou recado e a quem só ouviu."
+          }
+        ]
+      },
       "video_id": null
     },
     {
@@ -2417,21 +2431,21 @@
       "bloco": "encerramento",
       "bloco_n": 26,
       "categoria": "encerramento",
-      "chamadas_llm": 1,
+      "chamadas_llm": 2,
       "cortado": false,
       "cortado_s": 0.0,
       "duracao_estimada_backend_s": null,
       "duracao_medida_s": null,
-      "duracao_prevista_backend_s": 58.35,
+      "duracao_prevista_backend_s": 54.62,
       "duracao_prevista_s": 2.59,
       "fala_ajuste": null,
-      "fim": "2026-11-10T14:59:59-03:00",
-      "fim_s": 3599.07,
+      "fim": "2026-11-10T14:59:55-03:00",
+      "fim_s": 3595.34,
       "formato": "popular_sertanejo",
       "gerado_em_s": 3500.87,
-      "inicio": "2026-11-10T14:59:56-03:00",
+      "inicio": "2026-11-10T14:59:52-03:00",
       "inicio_previsto_s": 3540.68,
-      "inicio_s": 3596.48,
+      "inicio_s": 3592.75,
       "musica_anunciada": [],
       "musica_tocada": null,
       "musicas_bloco": [],
@@ -2477,7 +2491,7 @@
         "puladas": [],
         "segundos_ate_hard_time": null
       },
-      "revisada": false,
+      "revisada": true,
       "sinteses_tts": null,
       "texto": "Prosa e Viola, na Rádio Ipê Dourado.",
       "tipo": "vinheta",

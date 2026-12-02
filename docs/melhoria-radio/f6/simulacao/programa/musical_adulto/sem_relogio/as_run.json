@@ -1306,16 +1306,16 @@
       "bloco": "encerramento",
       "bloco_n": 23,
       "categoria": "encerramento",
-      "chamadas_llm": 1,
+      "chamadas_llm": 2,
       "cortado": false,
       "cortado_s": 0.0,
-      "duracao_estimada_backend_s": 59.17,
-      "duracao_medida_s": 59.17,
-      "duracao_prevista_backend_s": 68.17,
-      "duracao_prevista_s": 52.96,
+      "duracao_estimada_backend_s": 55.45,
+      "duracao_medida_s": 55.45,
+      "duracao_prevista_backend_s": 64.45,
+      "duracao_prevista_s": 49.63,
       "fala_ajuste": "nenhum",
-      "fim": "2026-11-10T14:59:04-03:00",
-      "fim_s": 3544.15,
+      "fim": "2026-11-10T14:59:00-03:00",
+      "fim_s": 3540.43,
       "formato": "musical_adulto",
       "gerado_em_s": 3222.95,
       "inicio": "2026-11-10T14:58:04-03:00",
@@ -1338,7 +1338,7 @@
         "max": 60.0,
         "min": 50.0
       },
-      "palavras": 143,
+      "palavras": 134,
       "participacao": {
         "regras": [],
         "so_pelo_legado": false
@@ -1380,12 +1380,26 @@
         "puladas": [],
         "segundos_ate_hard_time": null
       },
-      "revisada": false,
+      "revisada": true,
       "sinteses_tts": 1,
-      "texto": "Hora de fechar Tarde Serena na Rádio Serra Clara. Cada minuto desta hora valeu a pena. A gente se despede com a sensação de dever cumprido. Cuide de você e de quem está por perto. Leva uma música boa na cabeça. Que o resto do dia seja tranquilo. Se alguma música marcou a sua tarde, guarda ela com você. Quem estava em casa, bom descanso. Quem estava no trabalho, bom fim de expediente. Foi bom dividir este tempo com quem está ouvindo agora. Que a próxima hora do seu dia seja leve. Foi uma alegria fazer esta trilha com você. Fica o agradecimento de toda a equipe da Rádio Serra Clara. O rádio fica melhor quando tem alguém do outro lado. Quem chegou no meio do caminho, obrigado também. Obrigado a quem mandou recado e a quem só ouviu. Fica bem, até amanhã.",
+      "texto": "É hora de dizer tchau por hoje. Quem ouviu de casa, do carro ou do trabalho, obrigado. Teve música para todos os gostos nesta hora. Segue firme no seu dia, com calma e com cuidado. A Rádio Serra Clara segue no ar. Cada pessoa que deixou o rádio ligado fez parte disto. Cuide de você e de quem está por perto. Quem chegou no meio do caminho, obrigado também. Foi bom dividir este tempo com quem está ouvindo agora. Se alguma música marcou a sua tarde, guarda ela com você. Leva uma música boa na cabeça. Foi uma alegria fazer esta trilha com você. Fica o agradecimento de toda a equipe da Rádio Serra Clara. Que o resto do dia seja tranquilo. Quem estava no trabalho, bom fim de expediente. Cuide-se e até breve.",
       "tipo": "fala",
       "tom": "calmo",
-      "validacao_fala": null,
+      "validacao_fala": {
+        "acao": "mencao_removida",
+        "violacoes": [
+          {
+            "ref_id": "",
+            "regra": "participacao_simulada",
+            "trecho": "Obrigado a quem mandou recado e a quem só ouviu."
+          },
+          {
+            "ref_id": "",
+            "regra": "participacao_simulada",
+            "trecho": "Obrigado a quem mandou recado e a quem só ouviu."
+          }
+        ]
+      },
       "video_id": null
     },
     {
@@ -1393,21 +1407,21 @@
       "bloco": "encerramento",
       "bloco_n": 23,
       "categoria": "encerramento",
-      "chamadas_llm": 1,
+      "chamadas_llm": 2,
       "cortado": false,
       "cortado_s": 0.0,
       "duracao_estimada_backend_s": null,
       "duracao_medida_s": null,
-      "duracao_prevista_backend_s": 68.17,
+      "duracao_prevista_backend_s": 64.45,
       "duracao_prevista_s": 9.0,
       "fala_ajuste": null,
-      "fim": "2026-11-10T14:59:13-03:00",
-      "fim_s": 3553.15,
+      "fim": "2026-11-10T14:59:09-03:00",
+      "fim_s": 3549.43,
       "formato": "musical_adulto",
       "gerado_em_s": 3222.95,
-      "inicio": "2026-11-10T14:59:04-03:00",
+      "inicio": "2026-11-10T14:59:00-03:00",
       "inicio_previsto_s": 3484.63,
-      "inicio_s": 3544.15,
+      "inicio_s": 3540.43,
       "musica_anunciada": [],
       "musica_tocada": null,
       "musicas_bloco": [],
@@ -1453,7 +1467,7 @@
         "puladas": [],
         "segundos_ate_hard_time": null
       },
-      "revisada": false,
+      "revisada": true,
       "sinteses_tts": null,
       "texto": "Tarde Serena, na Rádio Serra Clara. Amanhã tem mais.",
       "tipo": "vinheta",

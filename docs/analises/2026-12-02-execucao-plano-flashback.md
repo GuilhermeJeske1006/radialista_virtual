@@ -1,0 +1,77 @@
+# Execução do plano do Flashback do Meio-Dia — 02/12/2026
+
+Plano: [plano-execucao-flashback.md](../plano-execucao-flashback.md). O código está na árvore de trabalho, sem commit,
+push ou deploy. Nenhuma chamada paga a LLM ou voz foi feita, e nada foi alterado em produção.
+
+## Conferência do plano contra o código
+
+| Ponto | O que o código fazia |
+| --- | --- |
+| Faixa preparada | Entrava no histórico e na rotação no preparo, mesmo que o bloco fosse descartado. |
+| Retorno do player | Um fim de faixa que chegasse antes de a faixa seguinte começar a encerrava. |
+| Retorno atrasado no as-run | Sobrescrevia o resultado já registrado. |
+| Agradecimento sem pedido | "Obrigado a quem mandou recado" passava pelo validador. |
+| Anos por extenso | 1988 saía como "mil **e** novecentos e oitenta e oito". |
+| Consumo de voz | A síntese por streaming não gravava `tts_consumo`. |
+| Cadência | A simulação sem relógio reproduz a edição: 20 a 22 entradas por hora. |
+
+## Estado por item
+
+| Item | Estado | O que falta |
+| --- | --- | --- |
+| 1. Execução real do player | Feito: tentativas por faixa, substitutas, anúncio divergente, retorno tardio, cancelamento e liberação de reserva. Edição = `blocos_reproduzidos.ocorrencia` (programa e dia). | Ensaiar no navegador com o YouTube real. Duas transmissões no mesmo dia dividem a mesma edição. |
+| 2. Catálogo antes do ar | Parcial: `python -m app.live.validar_catalogo`. O repertório de reserva não tem obra duplicada por grafia. | Rodar em produção, resolver o que faltar e carregar as faixas no player antes da estreia. |
+| 3. Histórico confirmado nas falas | Feito: o histórico diz o que foi anunciado e não tocou, o texto pede transição neutra e o preparo é descartado. | A falha só é conhecida na hora de tocar; não há troca antes da fala. |
+| 4. Participação com pedido real | Feito: agradecimento sem pedido associado é removido antes da voz. | Observar no piloto. A remoção pode custar uma reescrita. |
+| 5. Números antes da voz | Feito: anos, horas, temperatura e frequência. | Ouvir a pronúncia; cadastrar "U2" no glossário se a voz errar. Datas sem fonte continuam fora da fala. |
+| 6. Relógio piloto | Feito e testado em simulação: `backend/app/live/relogios_piloto/flashback.json`. | Aplicar no programa 3. |
+| 7. Classificação e mistura | Parcial: década, gênero e origem em `backend/app/live/dados/classificacao_repertorio.csv`; a mistura desempata entre obras igualmente descansadas. | Conferir os anos, completar os 25 em branco e preencher energia e papel por escuta. |
+| 8. Variação e vinhetas | Parcial: limite de 2 por hora para as expressões saturadas. | Produzir as seis vinhetas e ouvir a edição. |
+| 9. Custo por edição | Feito: consumo atribuído a conta e programa, pendências por timeout, custo do provedor separado do preço, conta isenta visível. | Confirmar o preço do v4 na fatura. |
+| 10. v4 × v4 Turbo | Preparado: `comparar_v4.py --casos flashback --cego`. | Autorizar o gasto (estimativa: US$ 0,05 para uma voz, mais a transcrição) e fazer a escuta cega. |
+
+## Simulação de duas horas
+
+Catálogo e rádio fictícios, voz e LLM dublês. Mede a mecânica, não a qualidade do texto ou do som. Três sementes.
+
+| Medida | Sem relógio (configuração atual) | Relógio piloto |
+| --- | --- | --- |
+| Entradas de locutor, 1ª hora | 20 | 8 |
+| Entradas de locutor, 2ª hora | 21 a 22 | 11 |
+| Faixas em 2 h | 25 | 27 |
+| Hard times perdidos | 0 | 0 |
+| Fim da última fala antes das 14h (a cama musical cobre) | 53 a 138 s | 99 a 124 s |
+
+Na segunda hora, os três minutos finais juntam falas seguidas quando nenhuma faixa cabe antes do encerramento. O
+relógio piloto não tem janelas comerciais: com patrocinador, é preciso acrescentar eventos `intervalo`.
+
+Os testes automáticos cobrem também voz mais lenta e mais rápida que a estimada e uma em cada cinco faixas
+indisponível: em nenhum caso houve hard time perdido ou estouro do fim.
+
+## Classificação do repertório
+
+596 obras: 129 dos anos 70, 301 dos 80, 139 dos 90, 2 anteriores e 25 sem ano. Nacionais: 200 (34%), logo abaixo da
+meta de 35% a 40%; para atingi-la de forma estável é preciso acrescentar repertório nacional.
+
+Os anos vêm do catálogo público do iTunes, que erra datas (há casos de 1966 para músicas dos anos 80). As datas fora
+do recorte foram refeitas ou apagadas, mas erros dentro dele podem ter ficado. A coluna `conferido` está vazia.
+
+## Preço da voz
+
+A página de preços da ElevenLabs consultada em 02/12/2026 mostra US$ 0,08 por mil caracteres no v4 e US$ 0,04 no v4
+Turbo ([preços da API](https://elevenlabs.io/pricing/api)). O código usa 0,10 e 0,05 como base do preço ao cliente.
+Essa base **não foi alterada**: o plano pede a confirmação na fatura. O relatório de custo já usa 0,08 como custo.
+
+## Linhas de base de simulação regravadas
+
+As gravações F5 e F6 mudaram por um único motivo: o dublê encerrava com "Obrigado a quem mandou recado e a quem só
+ouviu" em programas sem recado, e a regra do item 4 agora remove a frase. Com a regra desligada, as gravações antigas
+passavam sem diferença.
+
+## Próximos passos
+
+1. Revisar o diff e decidir sobre commit e deploy. Não há migração de banco; painel antigo e backend novo convivem.
+2. Rodar `validar_catalogo.py` no programa 3.
+3. Ensaiar no player: troca de faixa, vídeo bloqueado, pausa com bloco preparado e apresentação sem pedido.
+4. Aplicar o relógio piloto e, depois da edição, rodar `relatorio_edicao.py` e `custo_log.py`
+   ([comandos](../flashback.md#piloto-do-plano-de-02122026)).

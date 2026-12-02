@@ -1,5 +1,7 @@
 # Flashback: repertório, escrita e operação
 
+O [plano de execução das melhorias do Flashback do Meio-Dia](plano-execucao-flashback.md) reúne as prioridades, as dependências e os critérios de aceite a partir da edição de 2 de dezembro de 2026.
+
 O formato `flashback` aplica as melhorias levantadas na edição da Guabiruba FM de 26/11/2026.
 
 - Anúncios: 5–15 segundos, com alvo de 10. Identificações: 3–8 segundos.
@@ -48,3 +50,35 @@ Na próxima edição, comparar identidade das faixas, repetição de artista, du
 - [Créditos oficiais de Like a Prayer](https://www.madonna.com/products/like-a-prayer-single).
 - [Thriller — discografia oficial](https://www.michaeljackson.com/albums/thriller/).
 - [Time After Time — metadados da gravação oficial](https://www.youtube.com/watch?v=7wBgcalM4c4).
+
+## Piloto do plano de 02/12/2026
+
+Estado de cada item, medições e o que depende de pessoa: [execução do plano](analises/2026-12-02-execucao-plano-flashback.md).
+
+Os comandos abaixo rodam dentro do contêiner do backend. Sem `--aplicar`, os comandos só mostram o que mudariam.
+
+```sh
+# Antes do piloto: o que falta no catálogo (somente leitura, sem consultar o YouTube).
+python -m app.live.validar_catalogo --programa-id 3
+
+# Relógio piloto (8 entradas fixas por hora). A saída traz a chave do backup.
+python -m app.live.configurar_flashback --account-id 1 --programa-id 3 \
+  --relogio app/live/relogios_piloto/flashback.json --aplicar
+
+# Voltar à configuração anterior.
+python -m app.live.configurar_musical --account-id 1 --programa-id 3 --restaurar <chave_do_backup> --aplicar
+
+# Depois da edição.
+python -m app.live.relatorio_edicao --programa-id 3 --data AAAA-MM-DD
+```
+
+Custo da mesma janela, a partir dos logs: `python scripts/custo_log.py --horas 2 --programa 3` (ver o início do arquivo).
+
+Comparação de voz para escuta cega (consome créditos; `--estimar` mostra o valor antes):
+
+```sh
+PYTHONPATH=. .venv/bin/python scripts/comparar_v4.py --casos flashback --cego \
+  --modelos eleven_v4,eleven_v4_turbo --vozes padrao --output ../docs/benchmarks/flashback-turbo
+```
+
+A voz `padrao` é a do `.env` local; confirme que é a mesma do programa antes de comparar.
