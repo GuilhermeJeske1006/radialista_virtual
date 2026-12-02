@@ -8,6 +8,7 @@ import httpx
 from zoneinfo import ZoneInfo
 from sqlalchemy import case
 from app.llm.client import gerar_classificacao, gerar_resposta_chat
+from app.llm.json_utils import extrair_json
 from app.llm.prompt_builder import montar_system_prompt
 from app.models.conversa_ouvinte import ConversaOuvinte
 from app.models.fila_ao_vivo import FilaAoVivo
@@ -143,7 +144,8 @@ acao musica e pergunta objetiva sobre a faixa/artista que falta. Não invente t�
 pode ser um pedido completo. Sem pedido explícito de ir ao ar, escolha conversar. Reclamação que solicita
 atendente: humano. Cancelar e corrigir só quando solicitado. Nunca decida autorização de publicar relatos."""
     try:
-        dados = json.loads(
+        # O modelo às vezes devolve o JSON dentro de ```json ... ```: json.loads puro cairia no fallback "explique melhor".
+        dados = extrair_json(
             gerar_classificacao(
                 prompt,
                 json.dumps(

@@ -42,8 +42,8 @@ def precos():
     t = tarifas()
     perfis = [{"id": p.id, "nome": p.nome, "descricao": p.descricao, "minutos": p.minutos_fala,
                "por_hora": _reais(sum(c._componentes_hora(t, p).values()))} for p in c.PERFIS]
-    msg = (calcular(t["texto"], {"entrada": 1500, "saida": 150})[1]
-           + 3 * calcular(t["classificacao"], {"entrada": 500, "saida": 32})[1])
+    msg = (calcular(t["texto"], {"entrada": c.WHATSAPP_RESPOSTA[0], "saida": c.WHATSAPP_RESPOSTA[1]})[1]
+           + calcular(t["classificacao"], {"entrada": c.WHATSAPP_CLASSIFICACAO[0], "saida": c.WHATSAPP_CLASSIFICACAO[1]})[1])
     return {"perfis": perfis, "por_mensagem": _reais(msg)}
 
 
@@ -67,7 +67,7 @@ window.LOCUFY_CONFIG = {{ appUrl: 'https://app.locufybr.com', whatsappNumber: '5
 // programa com mais conversa tem mais fala. Base: simulação de 1 h com LLM real ({settings.plano_modelo_texto} + voz
 // {settings.plano_modelo_voz}), tarifas de referência, câmbio R$ {settings.ia_cambio_brl_usd:.2f}, fator 2× e sem cache
 // de prompt (pior caso). Ver docs/analises/2026-12-01-custo-por-tipo-de-programa.md.
-// porMensagem: resposta de WhatsApp (1.500/150 tokens + 3 classificações), estimativa ainda não medida em produção.
+// porMensagem: mensagem de ouvinte no WhatsApp, pior caso (classificação + resposta gerada), medido em 10 mensagens reais.
 window.LOCUFY_PRECOS = {{
   plano: {{ nome: 'Locufy', texto: 'Claude Sonnet 5.5', voz: 'ElevenLabs v4' }},
   porMensagem: {moeda_js(p['por_mensagem'])},

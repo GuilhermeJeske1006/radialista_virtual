@@ -51,5 +51,23 @@ novo (musical com locutor ≈ US$ 1,01 sem cache; com a leitura de cache de hoje
 - Sem cache de prompt: a fatura real tende a ficar abaixo; a estimativa é a de pior caso para não surpreender o cliente.
 - Uma hora por perfil: a variação entre programas existe (relógio, pedidos, notícias); recalibrar `PERFIS` depois de algumas semanas de uso medido
   (`custo_log.py` com os logs de produção) e rodar o gerador.
-- WhatsApp (R$ 0,07 por resposta) continua a estimativa antiga de 1.500/150 tokens: não foi medida nesta rodada.
+- Áudio e imagem de ouvinte no WhatsApp (transcrição, visão) cobram à parte e não entram no valor por mensagem.
 - Preço de voz da ElevenLabs a US$ 0,10 por mil caracteres é a tarifa de referência do código; confirmar na fatura.
+
+## 6. Mensagem de WhatsApp (medida em 01/12/2026, segunda rodada)
+
+Atendimento real (`app.whatsapp.atendimento.atender`) com LLM real, conta/rádio/programa da fixture, uma conversa de 10 mensagens de ouvinte
+(saudação, pedido de música, pedido de abraço, perguntas, agradecimento), histórico crescendo como em produção, sem cache.
+
+| Chamada | Quantas | Entrada média | Saída média | US$ cada |
+|---|---:|---:|---:|---:|
+| Classificação da mensagem (Haiku 4.5) | 10 em 10 mensagens | ≈ 500 | ≈ 70 | 0,00084 |
+| Resposta gerada (Sonnet 5.5, prompt da persona + histórico) | 3 em 10 mensagens | ≈ 3.200 | ≈ 220 | 0,0086 |
+
+As outras 7 mensagens foram respondidas pela própria classificação (pergunta de esclarecimento ou pedido registrado para revisão). Custo médio
+da conversa: US$ 0,0034 por mensagem (≈ R$ 0,04 cobrado); pior caso, classificação + resposta gerada: US$ 0,0094 (**R$ 0,10 cobrado**). A
+estimativa antiga era R$ 0,07 (1.500/150 tokens + 3 classificações). O site usa o pior caso. 
+
+Achado no teste: o Haiku devolve o JSON da classificação dentro de ` ```json `. `interpretar` usava `json.loads` puro e cairia no fallback "Pode
+explicar melhor..."; em produção o fallback não aparece em 1.440 registros, mas o parse agora usa `extrair_json` (teste em
+`tests/test_whatsapp_interpretar_json.py`).

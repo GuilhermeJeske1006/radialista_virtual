@@ -198,6 +198,12 @@ PERFIS = (
                    18.8, 27, 8330, 324, 14501),
 )
 PERFIL_REFERENCIA = "musical_curado"
+# Resposta de WhatsApp (01/12/2026, 10 mensagens reais de uma conversa, Sonnet 5.5 + Haiku 4.5, sem cache): cada mensagem
+# passa por uma classificação (≈ 500 tokens de entrada, 70 de saída) e, quando a própria classificação não responde
+# (pedido registrado, pergunta de esclarecimento), por uma resposta gerada (≈ 3.200 de entrada, 220 de saída). Preço de
+# referência = pior caso: classificação + resposta gerada. Áudio e imagem do ouvinte (transcrição, visão) cobram à parte.
+WHATSAPP_CLASSIFICACAO = (500, 70)
+WHATSAPP_RESPOSTA = (3200, 220)
 MINUTOS_FALA_POR_HORA = next(p.minutos_fala for p in PERFIS if p.id == PERFIL_REFERENCIA)
 CLASSIFICACOES_POR_GERACAO = 3
 TOKENS_ENTRADA_CLASSIFICACAO, TOKENS_SAIDA_CLASSIFICACAO = 500, 32

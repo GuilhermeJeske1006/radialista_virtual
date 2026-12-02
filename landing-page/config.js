@@ -6,10 +6,10 @@ window.LOCUFY_CONFIG = { appUrl: 'https://app.locufybr.com', whatsappNumber: '55
 // programa com mais conversa tem mais fala. Base: simulação de 1 h com LLM real (claude-sonnet-5-5 + voz
 // eleven_v4), tarifas de referência, câmbio R$ 5.50, fator 2× e sem cache
 // de prompt (pior caso). Ver docs/analises/2026-12-01-custo-por-tipo-de-programa.md.
-// porMensagem: resposta de WhatsApp (1.500/150 tokens + 3 classificações), estimativa ainda não medida em produção.
+// porMensagem: mensagem de ouvinte no WhatsApp, pior caso (classificação + resposta gerada), medido em 10 mensagens reais.
 window.LOCUFY_PRECOS = {
   plano: { nome: 'Locufy', texto: 'Claude Sonnet 5.5', voz: 'ElevenLabs v4' },
-  porMensagem: 0.07,
+  porMensagem: 0.10,
   perfis: [
     { id: 'musical_enxuto', nome: 'Musical enxuto', descricao: 'Pouca fala: o locutor só situa a música.', minutos: 1.7, porHora: 3.66 },
     { id: 'popular', nome: 'Popular e regional', descricao: 'Recados, histórias curtas e vida local entre as músicas.', minutos: 4.7, porHora: 6.71 },
