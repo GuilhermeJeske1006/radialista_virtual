@@ -1,5 +1,4 @@
 import logging
-from decimal import Decimal, InvalidOperation
 import random
 import re
 import time
@@ -396,22 +395,14 @@ def _registrar_voz_pendente(payload, erro: BaseException) -> None:
 
 
 def unidades_sintese(response, payload):
-    """Prefere caracteres faturados pelo provedor; sem header, mede o texto enviado.
+    """Quantidade de voz do ledger: os caracteres do texto enviado, a unidade da tarifa publicada (preço por mil
+    caracteres).
 
-    Fonte: https://elevenlabs.io/docs/api-reference/introduction
-    O header é uma quantidade, não um valor monetário. A tarifa do modelo e
-    o acréscimo são aplicados uma única vez pelo ledger.
+    O cabeçalho `character-cost` da resposta não serve: em 02/12/2026 veio ~0,44x (v4) e ~0,22x (v4 Turbo) dos
+    caracteres enviados, ou seja, é crédito do plano na ElevenLabs. Usado como quantidade, cobrava menos da metade da
+    voz. Ele continua registrado no log `tts_consumo` (creditos_cabecalho) para conferir com a fatura.
+    `response` fica na assinatura porque os chamadores a repassam (e o comparador de vozes lê o cabeçalho dela).
     """
-    valor = response.headers.get("character-cost")
-    if valor is not None:
-        try:
-            caracteres = Decimal(valor)
-            if not caracteres.is_finite() or caracteres < 0:
-                raise ValueError()
-            return {"caracteres": str(caracteres)}
-        except (InvalidOperation, ValueError, TypeError):
-            raise HTTPException(502, "Provedor retornou consumo de voz inválido") from None
-    logger.warning("TTS sem character-cost; consumo calculado pelos caracteres enviados")
     return {"caracteres": len(payload["text"])}
 
 

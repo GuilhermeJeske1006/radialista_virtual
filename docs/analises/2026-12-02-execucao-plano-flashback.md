@@ -63,9 +63,10 @@ Turbo ([preços da API](https://elevenlabs.io/pricing/api)). O código usa 0,10 
 Essa base **não foi alterada**: o plano pede a confirmação na fatura. O relatório de custo já usa 0,08 como custo.
 
 O cabeçalho `character-cost` da ElevenLabs não é a quantidade de caracteres: na comparação de voz veio cerca de 0,44
-vez os caracteres no v4 e 0,22 no v4 Turbo. O relatório de custo usa os caracteres enviados. **O ledger de cobrança
-(`unidades_sintese`) usa o cabeçalho como se fosse caracteres**, o que faria uma conta pagante ser cobrada por menos da
-metade da voz. Esse comportamento é anterior a este trabalho e não foi alterado.
+vez os caracteres no v4 e 0,22 no v4 Turbo. O ledger o usava como caracteres, o que cobraria menos da metade da voz.
+**Corrigido em 02/12/2026**: o ledger passa a contar os caracteres enviados, a unidade da tarifa publicada. Em produção
+não havia nenhum uso de voz registrado nem fatura (a única conta é isenta), então não há o que ajustar para trás.
+Falta conferir na fatura se a ElevenLabs conta as marcações de direção (por exemplo `[excited]`) como caracteres.
 
 ## Linhas de base de simulação regravadas
 
@@ -94,7 +95,7 @@ Cinco peças com a voz do programa, em `docs/benchmarks/2026-12-02-flashback-tur
 ## Próximos passos
 
 1. Ouvir as dez amostras às cegas e as cinco vinhetas; ativar as aprovadas em Vinhetagem.
-2. Conferir na fatura da ElevenLabs o preço do v4 e como os créditos viram cobrança; decidir sobre o ledger.
+2. Conferir na fatura da ElevenLabs o preço do v4 e como os créditos viram cobrança.
 3. Ouvir a edição de 03/12 e depois rodar `relatorio_edicao` e `custo_log.py`
    ([comandos](../flashback.md#piloto-do-plano-de-02122026)).
 4. Se piorar, restaurar o backup do relógio antes da edição seguinte.

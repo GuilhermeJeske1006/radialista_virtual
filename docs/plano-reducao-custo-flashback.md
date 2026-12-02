@@ -63,7 +63,7 @@ Estimativa ao fim da fase B: Opus ≈ 0,4 → **≈ 1,45/h**.
 
 ### Transversal
 
-- **Conferir o preço real da voz:** a conta usa US$ 0,10 por mil caracteres; confirmar na fatura da ElevenLabs (unidade `character-cost`, plano por créditos). Se o plano permitir tarifa menor por volume, ganho direto sem mexer em qualidade.
+- **Conferir o preço real da voz:** a conta usa US$ 0,10 por mil caracteres; confirmar na fatura da ElevenLabs (o cabeçalho `character-cost` é crédito do plano, não caractere; desde 02/12/2026 o ledger conta os caracteres enviados). Se o plano permitir tarifa menor por volume, ganho direto sem mexer em qualidade.
 - **Medição fiel:** corrigir os defeitos da seção 3 do relatório (Scribe sem medição, admissão em bytes contra teto em tokens, reservas superdimensionadas, falha vira custo zero, coeficientes de cache fixos) antes de ligar cobrança real.
 - **Preço e expectativa (decisão de negócio):** o simulador do site assume 6 min de fala e prompt de 1 500 tokens. Ou aproximar a operação da premissa (fase A3), ou publicar estimativa por perfil de programa (musical com pouca fala, equilibrado, falado). Hoje o realista para o Flashback é R$ 25–45/h cobrado; ao fim da fase C, R$ 12–20/h.
 

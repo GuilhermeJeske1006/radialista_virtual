@@ -2,8 +2,8 @@
 
 Consome créditos reais (TTS + Scribe). Execute a partir de backend:
   PYTHONPATH=. .venv/bin/python scripts/comparar_v4.py --output ../docs/benchmarks/2026-10-08-eleven-v4
-Mede latência (primeiro byte e total, via streaming), duração, palavras/minuto, caracteres
-cobrados (header character-cost) e fidelidade pela transcrição: palavras faltando/sobrando e
+Mede latência (primeiro byte e total, via streaming), duração, palavras/minuto, créditos
+informados pelo provedor (header character-cost) e fidelidade pela transcrição: palavras faltando/sobrando e
 tag de direção vocal lida em voz alta. Não mede expressividade -- isso exige audição.
 """
 

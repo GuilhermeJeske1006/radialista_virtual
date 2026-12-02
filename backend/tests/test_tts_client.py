@@ -621,7 +621,7 @@ def test_idioma_somente_em_modelos_compativeis(modelo, idioma):
 
 
 @pytest.mark.parametrize('stream', [False, True])
-def test_consumo_voz_usa_provedor_e_aguarda_entrega(monkeypatch, stream):
+def test_consumo_voz_conta_caracteres_enviados_e_aguarda_entrega(monkeypatch, stream):
     from unittest.mock import Mock
     _habilitar_elevenlabs(monkeypatch)
     headers = {'character-cost': '3', 'request-id': 'req-consumo'}
@@ -635,7 +635,8 @@ def test_consumo_voz_usa_provedor_e_aguarda_entrega(monkeypatch, stream):
     resultado = gerar('Texto bem maior que três caracteres.', reutilizar_audio=False)
     if stream:
         b''.join(resultado)
-    concluir.assert_called_once_with('uso-voz', unidades={'caracteres': '3'},
+    # O cabeçalho (3) é crédito do provedor: a quantidade cobrada é o texto enviado.
+    concluir.assert_called_once_with('uso-voz', unidades={'caracteres': len('Texto bem maior que três caracteres.')},
                                     entregue=None, request_id='req-consumo')
 
 
@@ -659,12 +660,7 @@ def test_audio_vazio_nao_gera_cobranca(monkeypatch, stream):
     falhar.assert_called_once_with('uso-vazio')
 
 
-@pytest.mark.parametrize('valor', ['NaN', 'Infinity', '-1', 'inválido'])
-def test_consumo_invalido_nao_vira_estimativa(valor):
-    with pytest.raises(tts_client.HTTPException):
-        tts_client.unidades_sintese(_FakeResponse(headers={'character-cost': valor}), {'text': 'Oi'})
-
-
-def test_consumo_zero_e_ausencia_de_header():
-    assert tts_client.unidades_sintese(_FakeResponse(headers={'character-cost': '0'}), {'text': 'Oi'}) == {'caracteres': '0'}
-    assert tts_client.unidades_sintese(_FakeResponse(), {'text': 'Oi'}) == {'caracteres': 2}
+@pytest.mark.parametrize('cabecalho', [{}, {'character-cost': '0'}, {'character-cost': '1'},
+                                       {'character-cost': 'inválido'}])
+def test_cabecalho_do_provedor_nao_altera_a_quantidade_cobrada(cabecalho):
+    assert tts_client.unidades_sintese(_FakeResponse(headers=cabecalho), {'text': 'Oi'}) == {'caracteres': 2}
