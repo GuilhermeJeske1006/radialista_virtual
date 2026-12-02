@@ -55,8 +55,12 @@ const SEGURA = { feed: { x0: 60, x1: 1020, y0: 48, y1: 1302 }, story: { x0: 64, 
 // ---------- regras de texto ----------
 const site = fs.readFileSync(path.join(RAIZ, 'landing-page/index.html'), 'utf8');
 const PRECOS_SITE = new Set([...site.matchAll(/(\d+,\d{2})/g)].map((m) => m[1]));
-const PRECO_HORA = /\b(3,86|4,16|5,05|7,16|7,46|8,35)\b/;
+// Preços por hora do site (landing-page/config.js, gerado de backend/app/billing/combinacoes.py). Os antigos viram erro (ver BANIDOS).
+const PRECO_HORA = /\b(3,66|6,71|11,08|22,45)\b/;
 const BANIDOS = [
+  [/\b(3,86|4,16|5,05|7,16|7,46|8,35)\b/, 'preço por hora antigo (combinações de modelo acabaram em 01/12/2026)'],
+  [/69,90/, 'mensalidade de R$ 69,90 (o Locufy Flex não tem mais mensalidade)'],
+  [/combina[cç][aã]o|combina[cç][oõ]es/i, 'fala em combinação de modelos (plano único de locução)'],
   [/gr[aá]tis|gratuit/i, 'promete gratuidade (cadastro exige assinatura)'],
   [/sem cart[aã]o/i, '"sem cartão" (cadastro exige cartão)'],
   [/[—–]/, 'travessão (regra editorial)'],

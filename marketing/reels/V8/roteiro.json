@@ -9,7 +9,7 @@
       "tipo": "cartela",
       "inicio_s": 0,
       "fim_s": 3,
-      "titulo": "R$ 69,90/mês",
+      "titulo": "Sem mensalidade",
       "fala": "Quanto custa ter um locutor com IA?",
       "voz": "narrador",
       "legenda": "Quanto custa ter um locutor com IA?"
@@ -21,14 +21,22 @@
       "fim_s": 18,
       "rota": "https://locufybr.com",
       "acoes": [
-        { "destacar": "R$ 69,90" },
-        { "esperar": 2500 },
-        { "destacar": "Simular" },
-        { "esperar": 2500 }
+        {
+          "destacar": "Sem mensalidade"
+        },
+        {
+          "esperar": 2500
+        },
+        {
+          "destacar": "Simular"
+        },
+        {
+          "esperar": 2500
+        }
       ],
-      "fala": "Sessenta e nove e noventa por mês, mais o uso de IA. Uma hora no ar sai a partir de cerca de três reais e oitenta e seis.",
+      "fala": "Sem mensalidade: você paga só o uso de IA. Uma hora no ar sai a partir de cerca de três reais e sessenta e seis, e um programa musical com locutor, por volta de onze reais.",
       "voz": "narrador",
-      "legenda": "R$ 69,90/mês + uso de IA. Hora no ar a partir de ≈ R$ 3,86."
+      "legenda": "Sem mensalidade, só o uso de IA. Hora no ar a partir de ≈ R$ 3,66."
     },
     {
       "n": 3,
@@ -37,12 +45,16 @@
       "fim_s": 30,
       "rota": "/billing",
       "acoes": [
-        { "destacar": "Limite financeiro mensal" },
-        { "esperar": 3000 }
+        {
+          "destacar": "Limite financeiro mensal"
+        },
+        {
+          "esperar": 3000
+        }
       ],
-      "fala": "Você define o teto e acompanha cada uso. Crie sua conta grátis, sem cartão.",
+      "fala": "Você define o teto e acompanha cada uso. Crie sua conta pelo link na bio.",
       "voz": "narrador",
-      "legenda": "Você define o teto. Conta grátis, sem cartão."
+      "legenda": "Você define o teto. Crie sua conta pelo link na bio."
     }
   ]
 }

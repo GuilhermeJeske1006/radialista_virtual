@@ -22,8 +22,10 @@ Os três carrosséis primeiro formam a grade do perfil em `out/grade-perfil.png`
 
 - O link da bio deve levar a https://locufybr.com/#ouvir.
 - As amostras de "Ouça antes" no site foram regravadas em v4 em 01/12/2026 (Paulo e Yasmin, `scripts/gerar_demo_landing.py`); falta só a escuta humana.
-- **Preço desatualizado (01/12/2026):** o Locufy Flex não tem mais mensalidade de R$ 69,90 nem escolha de combinação. Peças A6, B1–B3, S1-4,
-  S3-2, T02-4 e o reel V8 ainda mostram "R$ 69,90/mês" e as combinações antigas: refazer antes de publicar e reagendar os posts já agendados.
+- **Preço atualizado em 01/12/2026:** o Locufy Flex não tem mensalidade e o locutor é um só; o preço é por tipo de programa, de ≈ R$ 3,66 a
+  R$ 22,45 por hora (≈ R$ 11,08 no musical com locutor), medido com LLM real (`docs/analises/2026-12-01-custo-por-tipo-de-programa.md`). Artes e
+  legendas de A6, B1, B2, B3, B6, S1-4, S3-1, S3-2 e T02-4 já seguem isso. **Posts já agendados na Meta com a arte antiga precisam ser trocados.** O
+  reel V8 ainda tem a fala gravada com o preço e a mensalidade antigos: regravar antes de publicar.
 - Nada de `grátis` ou `sem cartão` nas respostas e comentários: o cadastro exige o Locufy Flex com cartão.
 
 ---
@@ -41,7 +43,7 @@ Do nome da voz ao programa no ar, em quatro passos no painel da Locufy.
 
 Quer ouvir antes de decidir? As amostras de locução estão no site, sem criar conta. Link na bio.
 
-Locufy Flex: R$ 69,90/mês + uso de IA.
+Locufy Flex: sem mensalidade, você paga só o uso de IA.
 
 Telas com dados demonstrativos. Rádio e ouvintes fictícios.
 
@@ -55,16 +57,16 @@ Telas com dados demonstrativos. Rádio e ouvintes fictícios.
 
 **Legenda**
 
-Quanto custa uma hora de programa com IA? Por estimativa, de R$ 3,86 a R$ 8,35 por hora no ar, conforme a combinação
-de texto e voz que você escolher.
+Quanto custa uma hora de programa com IA? Por estimativa, de R$ 3,66 a R$ 22,45 por hora no ar, conforme o tipo de programa:
+quanto mais fala, maior o uso. Um programa musical com locutor sai por volta de R$ 11 por hora.
 
-A conta tem duas partes: R$ 69,90/mês do Locufy Flex + o uso de IA, cobrado no fim do ciclo. Música e áudio pronto
+O Locufy Flex não tem mensalidade: você paga só o uso de IA, cobrado no fim do ciclo. Música e áudio pronto
 não geram cobrança. Você define um limite financeiro para o mês e acompanha cada uso no extrato do painel.
 
 Simule a sua conta no site, com as horas de programa por dia e os dias por semana da sua rádio. Link na bio.
 
-Estimativa com tarifas de referência de setembro de 2026 e 6 minutos de fala nova por hora de programa.
-No painel, cada combinação mostra o preço vigente antes da escolha.
+Estimativa medida em uma hora de programa com o locutor Locufy, tarifas de referência de dezembro de 2026.
+No painel, o preço por hora de cada tipo de programa aparece antes de você começar.
 
 Salve para consultar quando for montar o orçamento.
 
@@ -138,7 +140,7 @@ Conheça pelo link na bio.
 
 | Peça | Figurinha | Como preencher |
 | --- | --- | --- |
-| S3-1 | Teste (quiz) | Opções: `Menos de R$ 10` (correta), `Uns R$ 50`, `Mais de R$ 200`. Todas as combinações ficam abaixo de R$ 10 por hora, por estimativa. |
+| S3-1 | Teste (quiz) | Pergunta: uma hora de programa musical com locutor. Opções: `Cerca de R$ 11` (correta), `Uns R$ 50`, `Mais de R$ 200`. Por estimativa, de R$ 3,66 (pouca fala) a R$ 22,45 (muita conversa) por hora. |
 | S3-2 | Link | `https://locufybr.com/#simulador`, texto do botão `Simular minha conta`. |
 
 ---

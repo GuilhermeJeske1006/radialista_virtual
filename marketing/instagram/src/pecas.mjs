@@ -97,7 +97,7 @@ function story({ rotulo, miolo, luz = '' }) {
 }
 
 const NOTA_TELA = 'Rádio e locutores fictícios. Tela do painel com dados demonstrativos.';
-const NOTA_PRECO = 'Estimativa com tarifas de referência de setembro de 2026 e 6 minutos de fala nova por hora de programa.';
+const NOTA_PRECO = 'Estimativa medida em uma hora de programa com o locutor Locufy, tarifas de referência de dezembro de 2026. Quanto mais fala, maior o uso.';
 
 // ---------- A: como funciona (carrossel, 6) ----------
 const A = [
@@ -171,69 +171,68 @@ const A = [
     }),
   },
   {
-    id: 'A6', alt: 'Ouça antes de decidir: amostras de locução no site locufybr.com, sem criar conta. Locufy Flex: R$ 69,90 por mês mais uso de IA.',
+    id: 'A6', alt: 'Ouça antes de decidir: amostras de locução no site locufybr.com, sem criar conta. Locufy Flex: sem mensalidade, você paga só o uso de IA.',
     html: feed({
       rotulo: 'Ouça antes', cont: '06/06', base: 'site', luz: 'baixa',
       miolo: `
       <h2 class="h g" style="margin-top:72px">Ouça antes de <span class="acc">decidir.</span></h2>
-      <p class="lead" style="margin-top:36px;max-width:880px">Amostras de locução e exemplos de cada combinação de vozes no site, sem criar conta.</p>
+      <p class="lead" style="margin-top:36px;max-width:880px">Amostras de locução e um exemplo do locutor Locufy no site, sem criar conta.</p>
       <div style="margin-top:72px">${forma({ w: 920, h: 210, semente: 11 })}</div>
-      <p class="preco-flex" style="margin-top:auto;margin-bottom:52px">Locufy Flex: <b>R$ 69,90/mês</b> + uso de IA.<br>Ativado no cadastro, com cartão.</p>`,
+      <p class="preco-flex" style="margin-top:auto;margin-bottom:52px">Locufy Flex: <b>sem mensalidade</b>, só o uso de IA.<br>Ativado no cadastro, com cartão.</p>`,
     }),
   },
 ];
 
 // ---------- B: quanto custa (carrossel, 6) ----------
+// Tipos de programa e preço por hora (landing-page/config.js, gerado por backend/scripts/gerar_precos_landing.py).
 const COMBOS = [
-  ['Essencial', 'Haiku · Flash', 3.86],
-  ['Ágil', 'Sonnet · Flash', 4.16],
-  ['Texto Premium', 'Opus · Flash', 5.05],
-  ['Voz Premium', 'Haiku · v3 ou v4', 7.16],
-  ['Equilibrada', 'Sonnet · v3 ou v4', 7.46],
-  ['Premium', 'Opus · v3 ou v4', 8.35],
+  ['Musical enxuto', '≈ 1,7 min de fala por hora', 3.66],
+  ['Popular e regional', '≈ 4,7 min de fala por hora', 6.71],
+  ['Musical com locutor', '≈ 6,5 min de fala por hora', 11.08],
+  ['Variedades e conversa', '≈ 18,8 min de fala por hora', 22.45],
 ];
 const brl = (v) => v.toFixed(2).replace('.', ',');
 const barras = () => `<div class="barras">${COMBOS.map(([n, m, v]) =>
   `<div class="barra"><div class="nome">${n}<span class="mod">${m}</span></div>` +
-  `<div class="trilho"><div class="val" style="width:${(v / 9 * 100).toFixed(1)}%"></div></div>` +
+  `<div class="trilho"><div class="val" style="width:${(v / 24 * 100).toFixed(1)}%"></div></div>` +
   `<div class="preco">R$ ${brl(v)}</div></div>`).join('')}</div>`;
 
 const B = [
   {
-    id: 'B1', alt: 'Quanto custa uma hora de programa com IA? A partir de aproximadamente R$ 3,86 por hora no ar, na combinação Essencial. Estimativa.',
+    id: 'B1', alt: 'Quanto custa uma hora de programa com IA? A partir de aproximadamente R$ 3,66 por hora no ar, em um programa musical com pouca fala. Estimativa.',
     html: feed({
       rotulo: 'Preço', cont: '01/06',
       miolo: `
       <h1 class="h" style="margin-top:72px">Quanto custa uma hora de programa com <span class="acc">IA?</span></h1>
       <div style="margin-top:auto">
         <p class="lead">A partir de</p>
-        <div class="hero-num" style="margin-top:20px"><span class="aprox">≈</span><span class="rs">R$</span>3,86</div>
-        <p class="lead" style="margin-top:34px">por hora de programa no ar, na combinação Essencial.</p>
+        <div class="hero-num" style="margin-top:20px"><span class="aprox">≈</span><span class="rs">R$</span>3,66</div>
+        <p class="lead" style="margin-top:34px">por hora de programa no ar, em um programa musical com pouca fala.</p>
       </div>
       <p class="nota" style="margin-top:44px;margin-bottom:40px">${NOTA_PRECO}</p>`,
     }),
   },
   {
-    id: 'B2', alt: 'A conta tem duas partes: assinatura Locufy Flex de R$ 69,90 por mês mais o uso de IA, cobrado no fim do ciclo.',
+    id: 'B2', alt: 'A conta é só o uso: o Locufy Flex não tem mensalidade. Você paga o uso de IA, cobrado no fim do ciclo, de aproximadamente R$ 3,66 a R$ 22,45 por hora de programa.',
     html: feed({
       rotulo: 'Preço · Como funciona', cont: '02/06',
       miolo: `
-      <h2 class="h" style="margin-top:56px">A conta tem <span class="acc">duas partes.</span></h2>
+      <h2 class="h" style="margin-top:56px">A conta é só <span class="acc">o uso.</span></h2>
       <div class="par" style="margin-top:72px">
-        <div class="cartao"><div class="lab">Assinatura</div><div class="v">R$ 69,90<small style="display:block;margin-top:10px">por mês</small></div><div class="d">Locufy Flex, ativado ao criar a conta, com cartão.</div></div>
+        <div class="cartao"><div class="lab">Mensalidade</div><div class="v">R$ 0,00<small style="display:block;margin-top:10px">sem mensalidade</small></div><div class="d">Locufy Flex, ativado ao criar a conta, com cartão. Nada é cobrado nesse momento.</div></div>
         <div class="mais">+</div>
-        <div class="cartao"><div class="lab">Uso de IA</div><div class="v">Por hora<small style="display:block;margin-top:10px">de programa no ar</small></div><div class="d">De ≈ R$ 3,86 a R$ 8,35 por hora, cobrado no fim do ciclo.</div></div>
+        <div class="cartao"><div class="lab">Uso de IA</div><div class="v">Por hora<small style="display:block;margin-top:10px">de programa no ar</small></div><div class="d">De ≈ R$ 3,66 a R$ 22,45 por hora, conforme o tipo de programa, cobrado no fim do ciclo.</div></div>
       </div>
-      <p class="lead" style="margin-top:auto;margin-bottom:48px">Na renovação: mensalidade do próximo período + uso do período encerrado. <b>Sem uso, R$ 69,90.</b></p>`,
+      <p class="lead" style="margin-top:auto;margin-bottom:48px">A cada ciclo, a fatura traz só o uso do período. <b>Sem uso, R$ 0,00.</b></p>`,
     }),
   },
   {
-    id: 'B3', alt: 'Gráfico de barras com o preço estimado por hora no ar: Essencial R$ 3,86; Ágil R$ 4,16; Texto Premium R$ 5,05; Voz Premium R$ 7,16; Equilibrada R$ 7,46; Premium R$ 8,35.',
+    id: 'B3', alt: 'Gráfico de barras com o preço estimado por hora no ar, por tipo de programa: musical enxuto R$ 3,66; popular e regional R$ 6,71; musical com locutor R$ 11,08; variedades e conversa R$ 22,45.',
     html: feed({
       rotulo: 'Preço por hora no ar', cont: '03/06',
       miolo: `
-      <h2 class="h m" style="margin-top:56px">O uso depende da <span class="acc">combinação.</span></h2>
-      <p class="lead" style="margin-top:24px;font-size:32px">Texto com Claude, voz com ElevenLabs.</p>
+      <h2 class="h m" style="margin-top:56px">O uso depende do <span class="acc">programa.</span></h2>
+      <p class="lead" style="margin-top:24px;font-size:32px">Quanto mais fala, maior o uso.</p>
       <div style="margin-top:44px">${barras()}</div>
       <p class="nota" style="margin-top:auto;margin-bottom:40px">${NOTA_PRECO}</p>`,
     }),
@@ -274,14 +273,14 @@ const B = [
       rotulo: 'Preço · Simulador', cont: '06/06', base: 'site', luz: 'baixa',
       miolo: `
       <h2 class="h" style="margin-top:56px">Simule a sua conta <span class="acc">no site.</span></h2>
-      <p class="lead" style="margin-top:32px">Escolha a combinação, as horas de programa por dia e os dias por semana.</p>
+      <p class="lead" style="margin-top:32px">Escolha o tipo de programa, as horas de programa por dia e os dias por semana.</p>
       <div class="lab" style="margin-top:72px"><b>Incluso no Locufy Flex</b></div>
       <div class="itens" style="margin-top:32px">
         <div class="item">${ICONE.ok}<span>WhatsApp completo, sem franquia de mensagens</span></div>
         <div class="item">${ICONE.ok}<span>Programas, grade, ao vivo e vinhetas</span></div>
         <div class="item">${ICONE.ok}<span>Limite financeiro mensal e extrato de cada uso</span></div>
       </div>
-      <p class="preco-flex" style="margin-top:auto;margin-bottom:52px"><b>R$ 69,90/mês</b> + uso de IA.</p>`,
+      <p class="preco-flex" style="margin-top:auto;margin-bottom:52px"><b>Sem mensalidade</b>, só o uso de IA.</p>`,
     }),
   },
 ];
@@ -301,7 +300,7 @@ const PERGUNTAS = [
     'Tudo acontece pelo painel: descreva o radialista, conecte o WhatsApp e revise o programa. A central de ajuda explica cada etapa.',
     ''],
   ['Posso ouvir antes de contratar?', 'Sim, no site.',
-    'As amostras de locução e os exemplos de cada combinação de vozes estão em locufybr.com, sem criar conta.',
+    'As amostras de locução e um exemplo do locutor Locufy estão em locufybr.com, sem criar conta.',
     'A assinatura é ativada no último passo do cadastro, com cartão.'],
 ];
 
@@ -401,16 +400,16 @@ const S = [
     }),
   },
   {
-    id: 'S1-4', figurinha: 'Link', alt: 'Ouça as amostras no site locufybr.com, sem criar conta. Locufy Flex: R$ 69,90 por mês mais uso de IA.',
+    id: 'S1-4', figurinha: 'Link', alt: 'Ouça as amostras no site locufybr.com, sem criar conta. Locufy Flex: sem mensalidade, você paga só o uso de IA.',
     html: story({
       rotulo: 'Ouça', luz: 'baixa',
       miolo: `
       <h2 class="h" style="margin-top:120px">Ouça as amostras <span class="acc">no site.</span></h2>
-      <p class="lead" style="margin-top:48px">Exemplos de locução e de cada combinação de vozes, sem criar conta.</p>
+      <p class="lead" style="margin-top:48px">Exemplos de locução e do locutor Locufy, sem criar conta.</p>
       <div class="figurinha" data-figurinha style="margin-top:64px;height:260px"></div>
       <div style="margin-top:auto">
         <div class="cta-site">locufybr.com</div>
-        <p class="preco-flex" style="margin-top:28px;margin-bottom:8px">Locufy Flex: <b>R$ 69,90/mês</b> + uso de IA.</p>
+        <p class="preco-flex" style="margin-top:28px;margin-bottom:8px">Locufy Flex: <b>sem mensalidade</b>, só o uso de IA.</p>
       </div>`,
     }),
   },
@@ -463,24 +462,24 @@ const S = [
     }),
   },
   {
-    id: 'S3-1', figurinha: 'Teste', alt: 'Teste: quanto custa uma hora de programa com IA? Toque para ver a resposta.',
+    id: 'S3-1', figurinha: 'Teste', alt: 'Teste: quanto custa uma hora de programa musical com locutor feito com IA? Toque para ver a resposta.',
     html: story({
       rotulo: 'Teste rápido',
       miolo: `
-      <h1 class="h" style="margin-top:110px">Quanto custa uma hora de programa com <span class="acc">IA?</span></h1>
+      <h1 class="h" style="margin-top:110px">Quanto custa uma hora de programa musical com <span class="acc">IA?</span></h1>
       <div class="figurinha" data-figurinha style="margin-top:80px;height:520px"></div>
       <p class="lead" style="margin-top:auto">Responda e toque para ver.</p>`,
     }),
   },
   {
-    id: 'S3-2', figurinha: 'Link', alt: 'Resposta: a partir de aproximadamente R$ 3,86 por hora de programa no ar. Locufy Flex: R$ 69,90 por mês mais uso de IA. Estimativa.',
+    id: 'S3-2', figurinha: 'Link', alt: 'Resposta: cerca de R$ 11 por hora de programa musical com locutor, e a partir de aproximadamente R$ 3,66 com pouca fala. Locufy Flex: sem mensalidade, só o uso de IA. Estimativa.',
     html: story({
       rotulo: 'Resposta', luz: 'baixa',
       miolo: `
-      <p class="lead" style="margin-top:auto">A partir de</p>
-      <div class="hero-num" style="margin-top:24px"><span class="aprox">≈</span><span class="rs">R$</span>3,86</div>
-      <p class="lead" style="margin-top:40px">por hora de programa no ar, na combinação Essencial. Música e áudio pronto não geram cobrança.</p>
-      <p class="preco-flex" style="margin-top:56px;font-size:40px">Locufy Flex: <b>R$ 69,90/mês</b> + uso de IA.</p>
+      <p class="lead" style="margin-top:auto">Cerca de</p>
+      <div class="hero-num" style="margin-top:24px"><span class="aprox">≈</span><span class="rs">R$</span>11,08</div>
+      <p class="lead" style="margin-top:40px">por hora de programa musical com locutor. Com pouca fala, a partir de ≈ R$ 3,66. Música e áudio pronto não geram cobrança.</p>
+      <p class="preco-flex" style="margin-top:56px;font-size:40px">Locufy Flex: <b>sem mensalidade</b>, só o uso de IA.</p>
       <div class="figurinha" data-figurinha style="margin-top:48px;height:200px"></div>
       <p class="nota" style="margin-top:auto;padding-top:48px">${NOTA_PRECO}</p>`,
     }),

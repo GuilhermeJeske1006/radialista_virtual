@@ -5,7 +5,7 @@ import { tela, forma, ICONE, feed } from './pecas.mjs';
 
 const CAIXA = `<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="9" fill="none" stroke="#00B4D8" stroke-width="2.4"/></svg>`;
 const item = (txt, ic = ICONE.ok) => `<div class="item">${ic}<span>${txt}</span></div>`;
-const FLEX = '<p class="preco-flex" style="margin-top:auto;margin-bottom:52px">Locufy Flex: <b>R$ 69,90/mês</b> + uso de IA.</p>';
+const FLEX = '<p class="preco-flex" style="margin-top:auto;margin-bottom:52px">Locufy Flex: <b>sem mensalidade</b>, só o uso de IA.</p>';
 const ESPELHO = 'Espelho de dezembro';
 
 // ---------- T01 · NÃOvembro (até 30/11) ----------
@@ -63,7 +63,7 @@ const T02 = [
     }),
   },
   {
-    id: 'T02-4', alt: 'Mande este post para quem cuida dos comerciais da rádio. locufybr.com. Locufy Flex: R$ 69,90 por mês mais uso de IA.',
+    id: 'T02-4', alt: 'Mande este post para quem cuida dos comerciais da rádio. locufybr.com. Locufy Flex: sem mensalidade, você paga só o uso de IA.',
     html: feed({
       rotulo: 'Black Friday', cont: '04/04', base: 'site', luz: 'baixa',
       miolo: `
