@@ -59,10 +59,11 @@ def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
            "executadas": [{"video_id": "v2", "titulo": "Africa"}]})
     bloco(3, "concluido", "", tocou("15:10"), {"executadas": [{"video_id": "v3", "titulo": "Rosanna", "canal": "Toto"}]})
     bloco(4, "cancelado", "Fala descartada, depois.", {"motivo": "preparo_descartado"})
+    bloco(5, "concluido", "Teste depois do expediente.", tocou("20:20"))   # 17h20 locais: fora do horário
     db_session.commit()
 
     r = relatorio(db_session, programa, data, "America/Sao_Paulo")
-    assert r["blocos"] == {"concluido": 3, "cancelado": 1}
+    assert r["blocos"] == {"concluido": 4, "cancelado": 1} and r["fora_do_horario"] == 1
     assert r["falas_no_ar"] == 1 and r["musicas_executadas"] == 2 and r["substitutas"] == 1
     assert r["falhas_de_faixa"] == ["One: erro_150"] and len(r["anuncios_divergentes"]) == 1
     assert r["falas_agradecendo_sem_pedido"] == ["Depois do almoço, obrigado pela mensagem!"]

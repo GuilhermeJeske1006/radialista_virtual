@@ -1,7 +1,7 @@
 # Execução do plano do Flashback do Meio-Dia — 02/12/2026
 
-Plano: [plano-execucao-flashback.md](../plano-execucao-flashback.md). O código está na árvore de trabalho, sem commit,
-push ou deploy. Nenhuma chamada paga a LLM ou voz foi feita, e nada foi alterado em produção.
+Plano: [plano-execucao-flashback.md](../plano-execucao-flashback.md). Implantação e mudanças em produção no fim
+deste documento.
 
 ## Conferência do plano contra o código
 
@@ -24,11 +24,11 @@ push ou deploy. Nenhuma chamada paga a LLM ou voz foi feita, e nada foi alterado
 | 3. Histórico confirmado nas falas | Feito: o histórico diz o que foi anunciado e não tocou, o texto pede transição neutra e o preparo é descartado. | A falha só é conhecida na hora de tocar; não há troca antes da fala. |
 | 4. Participação com pedido real | Feito: agradecimento sem pedido associado é removido antes da voz. | Observar no piloto. A remoção pode custar uma reescrita. |
 | 5. Números antes da voz | Feito: anos, horas, temperatura e frequência. | Ouvir a pronúncia; cadastrar "U2" no glossário se a voz errar. Datas sem fonte continuam fora da fala. |
-| 6. Relógio piloto | Feito e testado em simulação: `backend/app/live/relogios_piloto/flashback.json`. | Aplicar no programa 3. |
+| 6. Relógio piloto | Aplicado no programa 3; testado em simulação. | Ouvir a primeira edição. |
 | 7. Classificação e mistura | Parcial: década, gênero e origem em `backend/app/live/dados/classificacao_repertorio.csv`; a mistura desempata entre obras igualmente descansadas. | Conferir os anos, completar os 25 em branco e preencher energia e papel por escuta. |
 | 8. Variação e vinhetas | Parcial: limite de 2 por hora para as expressões saturadas. | Produzir as seis vinhetas e ouvir a edição. |
 | 9. Custo por edição | Feito: consumo atribuído a conta e programa, pendências por timeout, custo do provedor separado do preço, conta isenta visível. | Confirmar o preço do v4 na fatura. |
-| 10. v4 × v4 Turbo | Preparado: `comparar_v4.py --casos flashback --cego`. | Autorizar o gasto (estimativa: US$ 0,05 para uma voz, mais a transcrição) e fazer a escuta cega. |
+| 10. v4 × v4 Turbo | Amostras geradas com a voz do programa. | Escuta cega. |
 
 ## Simulação de duas horas
 
@@ -73,10 +73,28 @@ As gravações F5 e F6 mudaram por um único motivo: o dublê encerrava com "Obr
 ouviu" em programas sem recado, e a regra do item 4 agora remove a frase. Com a regra desligada, as gravações antigas
 passavam sem diferença.
 
+## Aplicado em produção em 02/12/2026
+
+- Código implantado (commits até o ajuste do relatório).
+- Relógio piloto no programa 3. Backup da configuração anterior:
+  `config_backups/1/musical-3-20261202T202306.json`.
+- 109 pontos de corte calculados fora do servidor e carregados no cache (30 dias); 14 vídeos sem análise.
+- Cinco vinhetas de passagem novas (ids 18 a 22), **desativadas** até a escuta.
+- Catálogo: 63 obras com vídeo resolvido, sem divergência de identidade ou versão; 533 ainda sem vídeo (são
+  resolvidas na primeira vez que tocam, uma busca cada).
+- Ensaio no painel, fora do horário, com YouTube real: tentativas de faixa registradas, pausa cancelou os dois blocos
+  preparados e devolveu a faixa ao repertório, consumo atribuído ao programa. Falha de vídeo e substituta só foram
+  exercitadas em teste automático.
+
+## Comparação v4 × v4 Turbo
+
+Cinco peças com a voz do programa, em `docs/benchmarks/2026-12-02-flashback-turbo/`. Ouça antes de abrir
+`gabarito.json` ou `resultados.json`. Medianas: primeiro byte 0,88 s (v4) e 0,45 s (Turbo); total 3,4 s e 3,1 s.
+
 ## Próximos passos
 
-1. Revisar o diff e decidir sobre commit e deploy. Não há migração de banco; painel antigo e backend novo convivem.
-2. Rodar `validar_catalogo.py` no programa 3.
-3. Ensaiar no player: troca de faixa, vídeo bloqueado, pausa com bloco preparado e apresentação sem pedido.
-4. Aplicar o relógio piloto e, depois da edição, rodar `relatorio_edicao.py` e `custo_log.py`
+1. Ouvir as dez amostras às cegas e as cinco vinhetas; ativar as aprovadas em Vinhetagem.
+2. Conferir na fatura da ElevenLabs o preço do v4 e como os créditos viram cobrança; decidir sobre o ledger.
+3. Ouvir a edição de 03/12 e depois rodar `relatorio_edicao` e `custo_log.py`
    ([comandos](../flashback.md#piloto-do-plano-de-02122026)).
+4. Se piorar, restaurar o backup do relógio antes da edição seguinte.

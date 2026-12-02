@@ -31,13 +31,25 @@ def _instante(texto: str | None) -> datetime.datetime | None:
     return _utc(datetime.datetime.fromisoformat(texto)) if texto else None
 
 
+def _no_horario(programa, quando: datetime.datetime, timezone: str) -> bool:
+    """Dentro do horário do programa, com 15 minutos de folga antes e depois."""
+    local = quando.astimezone(ZoneInfo(timezone))
+    minuto = local.hour * 60 + local.minute
+    inicio = programa.horario_inicio.hour * 60 + programa.horario_inicio.minute
+    fim = programa.horario_fim.hour * 60 + programa.horario_fim.minute
+    duracao = (fim - inicio) % (24 * 60)
+    return (minuto - inicio + 15) % (24 * 60) <= duracao + 30
+
+
 def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     ocorrencia = f"{programa.id}:{data.isoformat()}"
     blocos = db.query(BlocoReproduzido).filter_by(programa_id=programa.id, ocorrencia=ocorrencia) \
         .order_by(BlocoReproduzido.id).all()
     reproducoes = [(b, b.reproducao or {}) for b in blocos]
-    # Foi ao ar o que o player começou a tocar; preparo descartado fica só na contagem de estados.
-    no_ar = [(b, r) for b, r in reproducoes if r.get("inicio_em")]
+    # Foi ao ar o que o player começou a tocar; preparo descartado fica só na contagem de estados. Teste feito fora do
+    # horário no mesmo dia divide a ocorrência e fica de fora das medidas.
+    tocados = [(b, r) for b, r in reproducoes if r.get("inicio_em")]
+    no_ar = [(b, r) for b, r in tocados if _no_horario(programa, _instante(r["inicio_em"]), timezone)]
     falas = [b.fala for b, _ in no_ar if b.fala.strip() and b.tipo not in ("vinheta", "patrocinador")]
     inicios = [_instante(r["inicio_em"]) for _, r in no_ar]
     horas = max(1.0, (max(inicios) - min(inicios)).total_seconds() / 3600) if inicios else 1.0
@@ -73,6 +85,7 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     return {
         "ocorrencia": ocorrencia,
         "blocos": dict(Counter(b.estado for b in blocos)),
+        "fora_do_horario": len(tocados) - len(no_ar),
         "falas_no_ar": len(falas),
         "falas_por_hora": round(len(falas) / horas, 1),
         "musicas_executadas": len(obras),
