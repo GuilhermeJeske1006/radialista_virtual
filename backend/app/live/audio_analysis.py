@@ -298,7 +298,7 @@ def _analisar(video_id: str, duracao_total: int) -> Cortes | None:
     return Cortes(inicio=inicio, fim=fim)
 
 
-def obter_cortes(video_id: str, duracao_total: int | None) -> Cortes:
+def obter_cortes(video_id: str, duracao_total: int | None, *, somente_cache: bool = False) -> Cortes:
     """Início e fim seguros da faixa. Só analisa vídeo de duração conhecida (sem ela não dá pra delimitar a
     janela final). Qualquer falha devolve Cortes() (sem corte) e a música toca inteira."""
     if not duracao_total or duracao_total <= _CORTE_MINIMO_SEGUNDOS:
@@ -311,6 +311,8 @@ def obter_cortes(video_id: str, duracao_total: int | None) -> Cortes:
             return Cortes()
         dados = json.loads(em_cache)
         return Cortes(inicio=int(dados["inicio"]), fim=dados["fim"])
+    if somente_cache:
+        return Cortes()
 
     cortes = _analisar(video_id, duracao_total)
     if cortes is None:
@@ -389,7 +391,8 @@ def _calcular_inicio_vocal(video_id: str, inicio_segundos: int) -> float | None 
     return None if primeira is None else inicio_segundos + primeira
 
 
-def obter_inicio_vocal(video_id: str, inicio_segundos: int, duracao_total: int | None) -> float | None:
+def obter_inicio_vocal(video_id: str, inicio_segundos: int, duracao_total: int | None, *,
+                       somente_cache: bool = False) -> float | None:
     """Segundo (do vídeo) em que o vocal entra, medido pela primeira palavra cantada (STT com timestamp), ou None
     quando não dá pra saber -- nesse caso o locutor fala ANTES da música, como sempre falou. A introdução
     instrumental (inicio_vocal - inicio_segundos) é o espaço que o locutor pode usar falando por cima.
@@ -405,6 +408,8 @@ def obter_inicio_vocal(video_id: str, inicio_segundos: int, duracao_total: int |
     em_cache = redis_client.get(chave)
     if em_cache is not None:
         return None if em_cache in (_SEM_VOCAL, _FALHA) else float(em_cache)
+    if somente_cache:
+        return None
 
     vocal = _calcular_inicio_vocal(video_id, inicio_segundos)
     if vocal == _FALHA:

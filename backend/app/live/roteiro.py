@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.live.formatos import Formato, formato_do_programa, formato_pelo_booleano
+from app.live.formatos import ID_CURADO, Formato, formato_do_programa, formato_pelo_booleano
 from app.live.portas import PortasEmissao
 from app.live.prompts import _CATEGORIAS_NOTICIA_LIKE
 from app.live.relogio import ConfigRelogio, Plano, duracao_musica_s, marcar_ultima_musica
@@ -135,7 +135,60 @@ def vinheta_permitida_no_momento(vinheta: Any, historico: list[str], total_falas
     return True
 
 
-def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloco:
+def _antecipa_demais(plano: Plano, cfg: ConfigRelogio) -> bool:
+    return (plano.etapa.hard_time
+            and (plano.etapa.inicio - plano.instante).total_seconds() > cfg.adiantamento_max_s)
+
+
+def _atingiu_limite_de_falas(historico: list[str]) -> bool:
+    falas = 0
+    for linha in reversed(historico):
+        if "[Música(s) tocada(s) nesse bloco:" in linha:
+            break
+        tipo, _, texto = linha.partition(":")
+        if tipo not in ("vinheta", "patrocinador", "pausa") and texto.strip():
+            falas += 1
+            if falas == 2:
+                return True
+    return False
+
+
+def _vinheta_disponivel(entrada: EntradaEmissao, portas: PortasEmissao, rotulo: str,
+                        ultima_categoria: str | None):
+    vinheta = portas.buscar_vinheta_ativa(entrada.db, entrada.account, rotulo)
+    if (vinheta is not None and (vinheta.audio_path or (vinheta.texto or "").strip())
+            and vinheta_permitida_no_momento(vinheta, entrada.dados.historico, entrada.total_falas)
+            and not vinheta_bloqueada_pela_natureza(vinheta, ultima_categoria)):
+        return vinheta
+    return None
+
+
+def reserva_sem_relogio(entrada: EntradaEmissao, portas: PortasEmissao, decisao: DecisaoBloco) -> DecisaoBloco:
+    """Encontra a próxima vinheta da estrutura ou ocupa só o bloco falho com a reserva."""
+    programa = entrada.programa
+    estrutura = programa.estrutura_blocos or []
+    posicao = entrada.total_falas + decisao.passos_roteiro
+    if any(_VINHETA_RE.match(rotulo.strip()) for rotulo in estrutura):
+        for pular in range(len(estrutura) - 1):
+            rotulo = tipo_na_posicao(programa, posicao + pular, portas.categoria_bloco)
+            if _PATROCINADOR_RE.match(rotulo):
+                break
+            if not _VINHETA_RE.match(rotulo):
+                continue
+            vinheta = _vinheta_disponivel(entrada, portas, rotulo, decisao.ultima_categoria)
+            if vinheta is not None:
+                return dataclasses.replace(decisao, tipo="vinheta", categoria="vinheta", vinheta=vinheta,
+                                           passos_roteiro=decisao.passos_roteiro + pular + 1)
+    pecas = portas.pecas_do_relogio(entrada.db, entrada.account, programa, entrada.cfg_relogio.wpm)
+    for peca in pecas.vinhetas_passagem:
+        vinheta = _vinheta_disponivel(entrada, portas, f"vinheta:{peca.id}", decisao.ultima_categoria)
+        if vinheta is not None:
+            return dataclasses.replace(decisao, tipo="vinheta", categoria="vinheta", vinheta=vinheta)
+    return dataclasses.replace(decisao, tipo="pausa", categoria="pausa")
+
+
+def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao, *,
+                 busca_musical_falhou: DecisaoBloco | None = None) -> DecisaoBloco:
     db, account, radialista, programa = entrada.db, entrada.account, entrada.radialista, entrada.programa
     historico = entrada.dados.historico
     total_falas = entrada.total_falas
@@ -143,10 +196,16 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
     ja_encerrou = any(linha.startswith("encerramento:") for linha in historico)
     # Relogio da hora (F1): com programa.relogio_hora, o tipo do bloco vem da etapa do relogio no horario
     # previsto de ir ao ar (dados.inicio_previsto), nao da posicao na estrutura_blocos.
-    plano, inicio_previsto_aceito, preset_relogio, origem_instante = portas.planejar_relogio(
-        db, account, radialista, programa, entrada.dados, formato=entrada.formato,
-        ultima_categoria=ultima_categoria, ja_encerrou=ja_encerrou, cfg=entrada.cfg_relogio,
-    )
+    if busca_musical_falhou is None:
+        plano, inicio_previsto_aceito, preset_relogio, origem_instante = portas.planejar_relogio(
+            db, account, radialista, programa, entrada.dados, formato=entrada.formato,
+            ultima_categoria=ultima_categoria, ja_encerrou=ja_encerrou, cfg=entrada.cfg_relogio,
+        )
+    else:
+        plano = busca_musical_falhou.plano
+        inicio_previsto_aceito = busca_musical_falhou.inicio_previsto_aceito
+        preset_relogio = busca_musical_falhou.preset_relogio
+        origem_instante = busca_musical_falhou.origem_instante
     musica_relogio, buscou_musica_relogio, cadeia_sem_relogio = None, False, None
     tipo_roteiro = None
     if plano is None:
@@ -159,9 +218,13 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
         )
         if plano is not None:
             inicio_previsto_aceito, origem_instante = aceito_fim, origem_fim
+    cabia_uma_faixa = False
     if plano is not None:
+        cabia_uma_faixa = (plano.acao == "musica"
+                           and (plano.duracao_max_musica_s or 0) >= entrada.cfg_relogio.musica_duracao_min_s)
         plano, musica_relogio, buscou_musica_relogio = portas.resolver_musica_do_relogio(
             db, radialista, programa, plano, account.atendimento_ouvinte_ativo,
+            primeira_busca_falhou=busca_musical_falhou is not None,
         )
         if musica_relogio is not None:
             plano = marcar_ultima_musica(plano, duracao_musica_s(musica_relogio, entrada.cfg_relogio),
@@ -179,16 +242,24 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
     comum = dict(plano=plano, preset_relogio=preset_relogio, inicio_previsto_aceito=inicio_previsto_aceito,
                  primeira_fala=primeira_fala, ultima_categoria=ultima_categoria, origem_instante=origem_instante,
                  cadeia_sem_relogio=cadeia_sem_relogio)
+    sem_faixa = buscou_musica_relogio and musica_relogio is None
+    curado = entrada.formato.id == ID_CURADO
+    # Sobra curta demais para qualquer faixa é o andamento normal da grade (segue a alternativa do plano);
+    # falta de faixa é quando cabia uma música inteira, ou a cadeia acabou sem sair da música.
+    faltou_faixa = curado and sem_faixa and (plano.acao == "musica" or cabia_uma_faixa)
+    if faltou_faixa and plano.acao != "musica" and _antecipa_demais(plano, entrada.cfg_relogio):
+        # Falta de faixa não puxa intervalo, quadro nem encerramento minutos antes: a cama segura o
+        # espaço e o próximo bloco procura faixa de novo.
+        pausa = dataclasses.replace(plano, acao="reserva", tipo_bloco="pausa", orcamento_s=None,
+                                    palavras_max=None, chave_estado=None, forcado=False)
+        return DecisaoBloco(tipo="pausa", categoria="pausa", passos_roteiro=1, **{**comum, "plano": pausa})
 
     # Vinheta (tratada ANTES da categoria: "vinheta:12" nunca vai pra classificacao por LLM nem pro cache do
     # Redis). Conteudo fixo -- sem LLM. Vinheta desativada/sem conteudo pula pro proximo bloco do roteiro.
     passos_roteiro = 1
     while _VINHETA_RE.match(tipo):
-        vinheta = portas.buscar_vinheta_ativa(db, account, tipo)
-        texto_vinheta = ((vinheta.texto or "").strip() if vinheta is not None else "")
-        if (vinheta is not None and (vinheta.audio_path or texto_vinheta)
-                and vinheta_permitida_no_momento(vinheta, historico, total_falas)
-                and not vinheta_bloqueada_pela_natureza(vinheta, ultima_categoria)):
+        vinheta = _vinheta_disponivel(entrada, portas, tipo, ultima_categoria)
+        if vinheta is not None:
             return DecisaoBloco(tipo="vinheta", categoria="vinheta", passos_roteiro=passos_roteiro, vinheta=vinheta,
                                 **comum)
         if plano is not None:
@@ -207,6 +278,36 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
             return DecisaoBloco(tipo="patrocinador", categoria="patrocinador", passos_roteiro=passos_roteiro,
                                 patrocinador=patrocinador, **comum)
         tipo = "comentario"  # patrocinador excluido/desativado -- nao trava o ao vivo
+
+    limite_de_falas = curado and _atingiu_limite_de_falas(historico)
+    if plano is not None and tipo != "encerramento" and (
+        # "adiantamento" é o conteúdo de hora marcada entrando antes: vai ao ar como está.
+        (faltou_faixa and plano.acao != "adiantamento")
+        or (limite_de_falas and plano.acao != "musica")
+    ):
+        # Se a cadeia chegou a uma fala, usa uma passagem que caiba, ou deixa a cama tocar.
+        # A fala seguinte continua na grade se a reserva só substituiu a música. Já a reserva e o
+        # preenchimento antes de uma hora marcada são gastos aqui, senão a passagem se repete até ela.
+        if limite_de_falas:
+            chave = plano.chave_estado or plano.etapa.chave
+        else:
+            chave = plano.chave_estado if plano.acao == "reserva" else None
+        plano_reserva = dataclasses.replace(
+            plano, acao="reserva", tipo_bloco="pausa", orcamento_s=None, palavras_max=None, chave_estado=chave,
+        )
+        cfg = entrada.cfg_relogio
+        pecas = portas.pecas_do_relogio(db, account, programa, cfg.wpm)
+        for peca in pecas.vinhetas_passagem:
+            if plano.espaco_s is not None and peca.duracao_s > plano.espaco_s + cfg.folga_teto_s:
+                continue
+            rotulo = f"vinheta:{peca.id}"
+            vinheta = _vinheta_disponivel(entrada, portas, rotulo, ultima_categoria)
+            if vinheta is not None:
+                comum["plano"] = dataclasses.replace(plano_reserva, tipo_bloco=rotulo)
+                return DecisaoBloco(tipo="vinheta", categoria="vinheta", passos_roteiro=passos_roteiro,
+                                    vinheta=vinheta, **comum)
+        comum["plano"] = plano_reserva
+        return DecisaoBloco(tipo="pausa", categoria="pausa", passos_roteiro=passos_roteiro, **comum)
 
     categoria = portas.categoria_bloco(tipo)
     if categoria in _CATEGORIAS_NOTICIA_LIKE and (
@@ -233,6 +334,9 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao) -> DecisaoBloc
             tipo = "musica"
             categoria = "musica"
 
-    return DecisaoBloco(tipo=tipo, categoria=categoria, passos_roteiro=passos_roteiro,
-                        musica_relogio=musica_relogio, buscou_musica_relogio=buscou_musica_relogio, assunto=assunto,
-                        **comum)
+    decisao = DecisaoBloco(tipo=tipo, categoria=categoria, passos_roteiro=passos_roteiro,
+                          musica_relogio=musica_relogio, buscou_musica_relogio=buscou_musica_relogio, assunto=assunto,
+                          **comum)
+    if plano is None and limite_de_falas and categoria not in ("musica", "encerramento"):
+        return reserva_sem_relogio(entrada, portas, decisao)
+    return decisao

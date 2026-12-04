@@ -1,13 +1,15 @@
 import logging
 import re
+from collections.abc import Iterator
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config.redis_client import redis_client
-from app.live.audio_analysis import obter_fim_seguro, obter_inicio_vocal
+from app.live.audio_analysis import obter_cortes, obter_fim_seguro, obter_inicio_vocal
 from app.live.music import (
-    MusicaEncontrada, _sem_acento, buscar_musica, eh_instrumental, titulo_ja_tocado, videos_quebrados,
+    CotaYouTubeEsgotada, MusicaEncontrada, _sem_acento, buscar_musica, cota_youtube_esgotada,
+    eh_instrumental, titulo_ja_tocado, videos_quebrados,
 )
 from app.models.musica import Musica
 from app.live.identidade_musical import corresponde, eh_videoclipe, versao_de_estudio
@@ -101,23 +103,63 @@ def duracoes_catalogadas(db: Session, faixas: list[tuple[str, str]]) -> list[int
     return [por_chave.get(chave) for chave in chaves]
 
 
-def _musica_encontrada_do_catalogo(musica: Musica) -> MusicaEncontrada:
+def _musica_encontrada_do_catalogo(musica: Musica, *, somente_cache: bool = False) -> MusicaEncontrada:
     metadados = musica.youtube_metadados or {}
+    dados_vocal = (musica.youtube_video_id, musica.youtube_inicio_segundos, musica.duracao_segundos)
+    if somente_cache:
+        fim = obter_cortes(musica.youtube_video_id, musica.duracao_segundos, somente_cache=True).fim
+        inicio_vocal = obter_inicio_vocal(*dados_vocal, somente_cache=True)
+    else:
+        fim = obter_fim_seguro(musica.youtube_video_id, musica.duracao_segundos)
+        inicio_vocal = obter_inicio_vocal(*dados_vocal)
     return MusicaEncontrada(
         video_id=musica.youtube_video_id,
         titulo=musica.youtube_titulo or musica.titulo,
         canal=musica.youtube_canal or "",
         inicio_segundos=musica.youtube_inicio_segundos,
-        fim_segundos=obter_fim_seguro(musica.youtube_video_id, musica.duracao_segundos),
-        inicio_vocal_segundos=obter_inicio_vocal(
-            musica.youtube_video_id, musica.youtube_inicio_segundos, musica.duracao_segundos
-        ),
+        fim_segundos=fim,
+        inicio_vocal_segundos=inicio_vocal,
         descricao=metadados.get("descricao", ""),
         tags=metadados.get("tags") or [],
         ano=metadados.get("ano"),
         duracao_segundos=musica.duracao_segundos,
         musica_catalogada_id=musica.id,
     )
+
+
+def _video_catalogado_valido(musica: Musica, artista: str, titulo: str, somente_estudio: bool,
+                            quebrados: set[str]) -> bool:
+    titulo_video, canal = musica.youtube_titulo or "", musica.youtube_canal or ""
+    return (bool(musica.youtube_video_id) and musica.youtube_video_id not in quebrados
+            and not eh_instrumental(f"{titulo_video} {canal}")
+            and corresponde(artista, titulo, titulo_video, canal)
+            and (not somente_estudio or (versao_de_estudio(titulo_video, titulo) and not eh_videoclipe(titulo_video))))
+
+
+def videos_catalogados(
+    db: Session, faixas: list[tuple[str, str]], evitar_video_ids: set[str], titulos_tocados: set[str],
+    bloqueados: list[str] | None,
+) -> Iterator[tuple[str, str, MusicaEncontrada]]:
+    """Versões de estúdio elegíveis na ordem de `faixas`, sem buscar ou analisar áudio."""
+    if not faixas:
+        return
+    chaves = [(_normalizar(titulo), _normalizar(artista)) for artista, titulo in faixas]
+    linhas = db.query(Musica).filter(
+        Musica.titulo_normalizado.in_({titulo for titulo, _ in chaves}), Musica.youtube_video_id.isnot(None),
+    ).all()
+    por_chave = {(m.titulo_normalizado, m.artista_normalizado): m for m in linhas}
+    quebrados = videos_quebrados() | evitar_video_ids
+    termos_bloqueados = [termo.lower() for termo in bloqueados or ()]
+    for (artista, titulo), chave in zip(faixas, chaves):
+        musica = por_chave.get(chave)
+        if musica is None or not _video_catalogado_valido(musica, artista, titulo, True, quebrados):
+            continue
+        texto_video = f"{musica.youtube_titulo or ''} {musica.youtube_canal or ''}".lower()
+        if any(termo in texto_video for termo in termos_bloqueados) or titulo_ja_tocado(
+            musica.youtube_titulo or titulo, titulos_tocados
+        ):
+            continue
+        yield artista, titulo, _musica_encontrada_do_catalogo(musica, somente_cache=True)
 
 
 def _tentar_lock_resolucao(musica_id: int) -> bool:
@@ -180,8 +222,8 @@ def resolver_musica_catalogada(
     somente_estudio: bool = False,
 ) -> MusicaEncontrada | None:
     """Resolve uma musica sugerida pela LLM (titulo+artista) sem repetir a busca no YouTube se
-    ela ja foi catalogada antes: so' consulta a API quando a Musica ainda nao tem
-    youtube_video_id salvo. Devolve None quando a musica catalogada ja tocou recentemente
+    ela ja tem vídeo válido no catálogo. A falta de cota interrompe a resolução sem alterar
+    o vídeo ou o estado da obra. Devolve None quando a musica catalogada ja tocou recentemente
     (video_id ou titulo normalizado presente no historico -- ver evitar_video_ids/
     titulos_tocados em app.live.music) ou quando a busca no YouTube nao encontra nada; nos
     dois casos o caller (ver _escolher_query_musica em app.live.router) cai pro comportamento
@@ -192,22 +234,12 @@ def resolver_musica_catalogada(
     _confianca_da_origem); nao influencia a busca em si.
     """
     musica_db = buscar_ou_criar_musica(db, titulo, artista)
-    if musica_db.youtube_video_id and (
-        musica_db.youtube_video_id in videos_quebrados()
-        or eh_instrumental(f"{musica_db.youtube_titulo or ''} {musica_db.youtube_canal or ''}")
-        or not corresponde(artista, titulo, musica_db.youtube_titulo or "", musica_db.youtube_canal or "")
-        or (somente_estudio and not versao_de_estudio(musica_db.youtube_titulo or "", titulo))
-        # videoclipe guardado antes da preferência por áudio: tenta de novo, que agora prefere o upload de áudio
-        or (somente_estudio and eh_videoclipe(musica_db.youtube_titulo or ""))
-    ):
-        # video salvo parou de tocar no painel (ver marcar_video_quebrado) ou e' versao sem voz
-        # resolvida antes do filtro de cantada virar obrigatorio -- resolve de novo em vez de
-        # devolver pra sempre a mesma faixa que nao toca / nao e' cantada.
-        esquecer_video_catalogado(db, musica_db.youtube_video_id)
     evitar_video_ids = evitar_video_ids or set()
     titulos_tocados = titulos_tocados or set()
 
-    if not musica_db.youtube_video_id:
+    if not _video_catalogado_valido(musica_db, artista, titulo, somente_estudio, videos_quebrados()):
+        if cota_youtube_esgotada():
+            return None
         if not _tentar_lock_resolucao(musica_db.id):
             # outro processo esta' resolvendo esta Musica agora -- desiste em vez de duplicar
             # a busca YouTube; caller cai pro texto livre da sugestao (ver _escolher_query_musica).
@@ -215,7 +247,7 @@ def resolver_musica_catalogada(
             return None
         try:
             db.refresh(musica_db)  # outro processo pode ter resolvido enquanto esperavamos o lock
-            if not musica_db.youtube_video_id:
+            if not _video_catalogado_valido(musica_db, artista, titulo, somente_estudio, videos_quebrados()):
                 resultado = buscar_musica(
                     f"{artista} - {titulo}",
                     bloqueados=bloqueados,
@@ -227,10 +259,14 @@ def resolver_musica_catalogada(
                     artista_esperado=artista,
                     titulo_esperado=titulo,
                     somente_estudio=somente_estudio,
+                    sinalizar_cota=True,
                 )
                 if resultado is None or not corresponde(artista, titulo, resultado.titulo, resultado.canal) \
                         or (somente_estudio and not versao_de_estudio(resultado.titulo, titulo)):
+                    if cota_youtube_esgotada():
+                        return None
                     logger.info("song_catalog youtube_resolution_miss musica_id=%s", musica_db.id)
+                    musica_db.youtube_video_id = None
                     musica_db.status = "sem_correspondencia"
                     db.commit()
                     return None
@@ -241,6 +277,8 @@ def resolver_musica_catalogada(
                     musica_db.id, resultado.video_id,
                 )
                 return resultado
+        except CotaYouTubeEsgotada:
+            return None
         finally:
             _liberar_lock_resolucao(musica_db.id)
 

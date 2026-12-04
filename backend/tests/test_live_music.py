@@ -543,10 +543,11 @@ def test_youtube_cota_esgotada_abre_disjuntor_e_para_de_chamar(monkeypatch):
         return _RespostaHttp(status=429)
 
     monkeypatch.setattr("app.live.music.httpx.get", _get)
-    assert music._buscar_itens("musica a") == []
-    assert music._buscar_itens("musica b") == []
+    assert music._buscar_itens("musica a") is None
+    assert music._buscar_itens("musica b") is None
     assert music._buscar_duracoes(["x1"]) == {}
     assert len(chamadas) == 1  # o 429 abriu o disjuntor: as demais chamadas nem saem
+    assert music.cota_youtube_esgotada()
 
 
 def test_youtube_cota_esgotada_nao_cacheia_resultado_vazio(monkeypatch):

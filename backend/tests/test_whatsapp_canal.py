@@ -305,6 +305,26 @@ def test_preparo_nao_vira_contexto_e_outro_player_nao_confirma(db_session, canal
     assert db_session.query(DiscussaoPrograma).count() == 1
 
 
+def test_retomada_com_outro_player_aguarda_expiracao_do_heartbeat(client, db_session, canal, auth_headers):
+    with freeze_time("2026-12-04 16:15:45.373951") as relogio:
+        anterior = bloco(db_session, canal)
+        confirmar_bloco(db_session, canal, anterior, "reproduzindo")
+        relogio.tick(datetime.timedelta(seconds=58.478))
+        seguinte = bloco(db_session, canal)
+        url = f"/ouvintes/transmissao/blocos/{seguinte.id}/eventos"
+        dados = {"token": seguinte.token, "player_id": "player-teste-2", "estado": "reproduzindo"}
+        headers = auth_headers(canal[0].id)
+
+        conflito = client.post(url, headers=headers, json=dados)
+        assert conflito.status_code == 409
+        assert conflito.json()["detail"] == "Outro player está transmitindo este programa"
+
+        relogio.tick(datetime.timedelta(seconds=2))
+        assert client.post(url, headers=headers, json=dados).json() == {"estado": "reproduzindo"}
+        db_session.refresh(anterior)
+        assert anterior.estado == "interrompido"
+
+
 def test_bloco_falho_nao_publica_pergunta(db_session, canal):
     b = bloco(db_session, canal)
     confirmar_bloco(db_session, canal, b, "reproduzindo")

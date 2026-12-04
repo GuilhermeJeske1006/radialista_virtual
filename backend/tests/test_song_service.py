@@ -1,3 +1,8 @@
+import json
+
+import httpx
+import pytest
+
 from app.config.redis_client import redis_client
 from app.live.music import MusicaEncontrada
 from app.live.song_service import (
@@ -128,6 +133,79 @@ def test_resolver_musica_catalogada_sem_resultado_youtube_nao_persiste(db_sessio
     assert resultado is None
     musica = db_session.query(Musica).one()
     assert musica.youtube_video_id is None
+    assert musica.status == "sem_correspondencia"
+
+
+@pytest.mark.parametrize("cache_disponivel", [True, False])
+@pytest.mark.parametrize("com_video_salvo", [True, False])
+def test_resolucao_interrompida_por_cota_preserva_catalogo(
+    db_session, monkeypatch, cache_disponivel, com_video_salvo,
+):
+    from app.live import music
+
+    musica = buscar_ou_criar_musica(db_session, "Take on Me", "a-ha")
+    if com_video_salvo:
+        musica.youtube_video_id = "clipe-salvo"
+        musica.youtube_titulo = "a-ha - Take on Me (Official Video)"
+        musica.youtube_canal = "a-ha"
+        musica.youtube_metadados = {"descricao": "Clipe original"}
+        musica.status = "resolvida"
+        db_session.commit()
+
+    monkeypatch.setattr(music.settings, "youtube_api_key", "fake-key")
+    monkeypatch.setattr(music.httpx, "get", lambda *a, **k: httpx.Response(429))
+    if not cache_disponivel:
+        monkeypatch.setattr(music.redis_client, "set", lambda *a, **k: None)
+
+    assert resolver_musica_catalogada(db_session, "Take on Me", "a-ha", somente_estudio=True) is None
+    db_session.refresh(musica)
+    if com_video_salvo:
+        assert musica.youtube_video_id == "clipe-salvo"
+        assert musica.youtube_metadados == {"descricao": "Clipe original"}
+        assert musica.status == "resolvida"
+    else:
+        assert musica.youtube_video_id is None
+        assert musica.status == "pendente"
+    assert not redis_client.exists(f"lock:musica_youtube:{musica.id}")
+
+
+@pytest.mark.parametrize("obra_encontrada", [True, False])
+def test_cota_na_duracao_preserva_o_catalogo_se_as_buscas_em_cache_nao_resolvem(
+    db_session, monkeypatch, obra_encontrada,
+):
+    from app.live import music
+
+    faixa = buscar_ou_criar_musica(db_session, "Take on Me", "a-ha")
+    faixa.youtube_video_id = "clipe-salvo"
+    faixa.youtube_titulo = "a-ha - Take on Me (Official Video)"
+    faixa.youtube_canal = "a-ha"
+    faixa.status = "resolvida"
+    db_session.commit()
+
+    titulo = "Take on Me" if obra_encontrada else "Another Song"
+    itens = [{"id": {"videoId": "audio-novo"}, "snippet": {"title": titulo, "channelTitle": "a-ha - Topic"}}]
+    for consulta in ("a-ha - take on me", "a-ha - take on me official audio"):
+        redis_client.set(f"cache:youtube_busca:{consulta}", json.dumps(itens))
+    monkeypatch.setattr(music.settings, "youtube_api_key", "fake-key")
+    monkeypatch.setattr(music.redis_client, "set", lambda *a, **k: None)
+
+    def youtube_sem_cota(url, **kwargs):
+        assert url == music.YOUTUBE_VIDEOS_URL  # search.list usa as duas respostas em cache
+        return httpx.Response(429)
+
+    monkeypatch.setattr(music.httpx, "get", youtube_sem_cota)
+
+    resultado = resolver_musica_catalogada(db_session, "Take on Me", "a-ha", somente_estudio=True)
+
+    db_session.refresh(faixa)
+    assert faixa.status == "resolvida"
+    assert not music.cota_youtube_esgotada()
+    if obra_encontrada:
+        assert (resultado.video_id, resultado.duracao_segundos) == ("audio-novo", None)
+        assert faixa.youtube_video_id == "audio-novo"
+    else:
+        assert resultado is None
+        assert faixa.youtube_video_id == "clipe-salvo"
 
 
 def test_resolver_musica_catalogada_resolve_de_novo_video_instrumental_salvo(db_session, monkeypatch):

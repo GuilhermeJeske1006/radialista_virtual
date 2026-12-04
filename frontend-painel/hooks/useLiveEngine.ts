@@ -1932,6 +1932,9 @@ export function useLiveEngine() {
         // diagnosticar depois (sem isso o bloco so' pulava direto, sem pista nenhuma)
         console.error("Falha ao tocar bloco de musica:", err);
       }
+    } else if (novaFala.tipo === "pausa") {
+      // O tempo deste bloco já passou em pausa_antes_ms, com a cama musical ligada.
+      participacaoConcluida = true;
     } else if (preparado.audiosFalas && preparado.audiosFalas.length > 0) {
       // dialogo multi-voz: toca uma linha de cada vez, na voz de quem falou
       duracaoBlocoSegundos += await reproduzirGrupoDeFalas(

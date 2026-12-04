@@ -80,6 +80,53 @@ def test_reserva_nunca_cai_em_busca_generica(db_session, programa_flashback, mon
     assert len(chamadas) == 6 and all(k["somente_estudio"] for k in chamadas)
 
 
+@pytest.mark.parametrize("cota", ["aberta", "esgota_na_busca", "esgotada"])
+def test_reserva_com_video_salvo_segundo_a_rotacao(db_session, programa_flashback, monkeypatch, cota):
+    from app.config.redis_client import redis_client
+    from app.live.music import _CHAVE_COTA_YOUTUBE
+    from app.live.song_service import buscar_ou_criar_musica
+    from app.models.musica import Musica
+
+    programa_flashback.musicas_permitidas = [f"Artista {i} - Sem vídeo {i}" for i in range(8)] + [
+        "a-ha - Take on Me", "Cher - Believe", "Queen - Under Pressure", "Madonna - Like a Prayer",
+    ]
+    for artista, titulo, video, titulo_video in (
+        ("a-ha", "Take on Me", "clipe", "a-ha - Take on Me (Official Video)"),
+        ("Cher", "Believe", "evitar", "Believe"),
+        ("Queen", "Under Pressure", "antiga", "Under Pressure"),
+        ("Madonna", "Like a Prayer", "recente", "Like a Prayer"),
+    ):
+        musica = buscar_ou_criar_musica(db_session, titulo, artista)
+        musica.youtube_video_id, musica.youtube_titulo = video, titulo_video
+        musica.youtube_canal = f"{artista} - Topic"
+    db_session.commit()
+
+    agora = datetime.datetime.now(datetime.timezone.utc)
+    ultimas = {"under pressure": agora - datetime.timedelta(days=15), "like a prayer": agora}
+    monkeypatch.setattr("app.live.router._ultimas_execucoes_da_radio", lambda *a, **k: ultimas)
+    monkeypatch.setattr("app.live.router._ordenar_pela_mistura", lambda db, programa, pool, ultimas: pool)
+    monkeypatch.setattr("app.live.router.random.shuffle", lambda _: None)
+    chamadas = []
+
+    def resolver(db, titulo, artista, **kwargs):
+        chamadas.append(titulo)
+        if cota == "esgota_na_busca":
+            redis_client.set(_CHAVE_COTA_YOUTUBE, "1")
+        return None
+
+    monkeypatch.setattr("app.live.router.resolver_musica_catalogada", resolver)
+    if cota == "esgotada":
+        redis_client.set(_CHAVE_COTA_YOUTUBE, "1")
+
+    musica, query = _selecionar_musica_para_bloco(db_session, programa_flashback, evitar_ids={"evitar"})
+
+    assert (musica.video_id, musica.titulo, musica.canal, query) == (
+        "antiga", "Under Pressure", "Queen", "Queen - Under Pressure",
+    )
+    assert len(chamadas) == {"aberta": 6, "esgota_na_busca": 1, "esgotada": 0}[cota]
+    assert db_session.query(Musica).count() == 4
+
+
 def test_rotacao_por_artista_independe_de_video(db_session, programa_flashback, monkeypatch):
     programa_flashback.musicas_permitidas = ["Madonna - Like a Prayer", "Queen - Under Pressure"]
     db_session.add(MusicaHistorico(programa_id=programa_flashback.id, titulo="Into the Groove", canal="Madonna - Topic",

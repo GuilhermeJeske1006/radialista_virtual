@@ -35,7 +35,7 @@ from app.guardrails.schedule import encontrar_programa_atual, minutos_restantes
 from app.live.musical_curado import ativo as curado_ativo
 from app.live.music import (
     _DURACAO_MAX_SEGUNDOS, MusicaEncontrada, _titulo_normalizado, buscar_musica, buscar_musica_fundo,
-    marcar_video_quebrado, titulo_ja_tocado,
+    cota_youtube_esgotada, marcar_video_quebrado, titulo_ja_tocado,
 )
 from app.live.orcamento import (
     OrcamentoFala,
@@ -155,11 +155,13 @@ from app.live.roteiro import (  # noqa: F401 -- reexportados
     DecisaoBloco,
     EntradaEmissao,
     decidir_bloco,
+    reserva_sem_relogio,
 )
 from app.live.formatos import ID_CURADO, FalaNoAr, Formato, avisos_da_fala, eh_quadro_fixo, formato_do_programa, reorienta
 from app.live.direcao_voz import tom_musical
 from app.live.song_service import (
     dividir_artista_titulo, duracoes_catalogadas, esquecer_video_catalogado, resolver_musica_catalogada,
+    videos_catalogados,
 )
 from app.live.spotify import buscar_faixas_por_categoria, duracoes_faixas
 from app.llm.client import (
@@ -1000,7 +1002,7 @@ def _categoria_bloco(tipo: str) -> str:
         return tipo
     tipo = tipo.strip()
     normalizado = _sem_acento(tipo.lower())
-    if normalizado in ("vinheta", "patrocinador"):
+    if normalizado in ("vinheta", "patrocinador", "pausa"):
         return normalizado
     if normalizado in ("retomada", "identificacao"):
         return "abertura"
@@ -1598,9 +1600,9 @@ def _buscar_musica_para_bloco(
     duracao_min_s: float | None = None,
 ) -> MusicaEncontrada | None:
     """Escolhe e registra a faixa do bloco. Com `plano_relogio` (programa com relogio da hora, F1),
-    a faixa precisa caber no teto do plano: ate' CONFIG_RELOGIO.musica_tentativas_teto buscas, sem
-    repetir a rejeitada; a que nao deixa sobra impossivel antes do hard time tem preferencia, senao
-    a mais longa que cabe. Nada cabe = None, sem registrar nada (o caller usa a alternativa do plano).
+    a faixa precisa caber no teto do plano. A que não deixa sobra impossível antes do hard time tem
+    preferência. No repertório curado, a busca tem seu próprio limite e a reserva percorre os vídeos salvos.
+    Nada cabe = None, sem registrar nada (o caller usa a alternativa do plano).
     A escolha ja' prefere, entre as candidatas de duracao conhecida, as que fecham o espaco (lacuna_musica_s).
     Sem plano, o comportamento de sempre; `duracao_min_s` (sequencia do formato musical, ver
     app.live.contexto.falta_sequencia_musical_s) prefere as faixas com pelo menos essa duracao."""
@@ -1618,6 +1620,14 @@ def _buscar_musica_para_bloco(
 def _selecionar_musica_que_cabe(
     db: Session, programa: Programa, rotulo_bloco: str | None, plano: Plano
 ) -> tuple[MusicaEncontrada | None, str]:
+    from app.live.musical_curado import repertorio_curado
+
+    def custo_de_duracao(duracao, outras):
+        return lacuna_musica_s(duracao, plano, CONFIG_RELOGIO, outras=outras)
+
+    if repertorio_curado(programa):
+        return _selecionar_flashback(db, programa, custo_duracao=custo_de_duracao, plano_relogio=plano)
+
     rejeitadas: set[str] = set()
     titulos_rejeitados: set[str] = set()
     melhor: tuple[MusicaEncontrada, str] | None = None
@@ -1625,7 +1635,7 @@ def _selecionar_musica_que_cabe(
         musica, query = _selecionar_musica_para_bloco(
             db, programa, rotulo_bloco, evitar_ids=rejeitadas, evitar_titulos=titulos_rejeitados,
             duracao_max_s=duracao_preferida_musica_s(plano, CONFIG_RELOGIO),
-            custo_duracao=lambda duracao, outras: lacuna_musica_s(duracao, plano, CONFIG_RELOGIO, outras=outras),
+            custo_duracao=custo_de_duracao,
         )
         if musica is None:
             break
@@ -1783,7 +1793,8 @@ def _ordenar_pela_mistura(db: Session, programa: Programa, pool: list, ultimas: 
     return ordenado
 
 
-def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, custo_duracao=None):
+def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, custo_duracao=None, *,
+                          plano_relogio: Plano | None = None):
     from app.live.musical_curado import (INTERVALO_ARTISTA_MIN, ROTACAO_DIAS, artista_da_faixa, candidatos,
                                          ordenar_por_rotacao)
     from app.live.identidade_musical import corresponde, versao_de_estudio
@@ -1797,24 +1808,51 @@ def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, cu
     pool = candidatos(programa, artistas, titulos)
     # Rotação cíclica entre TODOS os programas da rádio: a obra que tocou há mais tempo (ou nunca) tem a vez.
     ultimas = _ultimas_execucoes_da_radio(db, programa.radio_config_id, ROTACAO_DIAS)
-    pool = _ordenar_pela_mistura(db, programa, ordenar_por_rotacao(pool, ultimas), ultimas)
-    if custo_duracao is not None and pool:
-        # A duração só desempata dentro da janela das mais "descansadas"; senão ela atropelaria a rotação.
-        pool = pool[:max(_JANELA_ROTACAO_MIN, len(pool) // 3)]
-        indices = _melhores_pela_duracao(_duracoes_conhecidas(db, pool), custo_duracao)
-        pool = [pool[i] for i in indices]
-    for artista, titulo in pool[:_MAX_TENTATIVAS_FALLBACK_CURADO]:
-        musica = resolver_musica_catalogada(
-            db, titulo, artista, bloqueados=programa.musicas_bloqueadas,
-            evitar_video_ids=ids, titulos_tocados=titulos, canais_recentes=canais,
-            origem="admin" if programa.musicas_permitidas else "reserva_flashback", somente_estudio=True,
-        )
-        if musica and corresponde(artista, titulo, musica.titulo, musica.canal) and versao_de_estudio(musica.titulo, titulo):
-            # A validação usou o título real do vídeo. A locução recebe a identidade
-            # canônica, sem "Official HD Video", nomes de canal ou metadados de upload.
+    rotacao = ordenar_por_rotacao(pool, ultimas)
+    tentativas = 0
+    melhor_buscada = None
+    if rotacao and not cota_youtube_esgotada():
+        pool = _ordenar_pela_mistura(db, programa, rotacao, ultimas)
+        if custo_duracao is not None:
+            # A duração só desempata dentro da janela das mais "descansadas".
+            pool = pool[:max(_JANELA_ROTACAO_MIN, len(pool) // 3)]
+            indices = _melhores_pela_duracao(_duracoes_conhecidas(db, pool), custo_duracao)
+            pool = [pool[i] for i in indices]
+        for artista, titulo in pool[:_MAX_TENTATIVAS_FALLBACK_CURADO]:
+            if cota_youtube_esgotada():
+                break
+            tentativas += 1
+            musica = resolver_musica_catalogada(
+                db, titulo, artista, bloqueados=programa.musicas_bloqueadas,
+                evitar_video_ids=ids, titulos_tocados=titulos, canais_recentes=canais,
+                origem="admin" if programa.musicas_permitidas else "reserva_flashback", somente_estudio=True,
+            )
+            if not musica or not corresponde(artista, titulo, musica.titulo, musica.canal) \
+                    or not versao_de_estudio(musica.titulo, titulo):
+                continue
+            # A locução recebe a identidade canônica, sem o título e canal do upload.
             musica.titulo, musica.canal = titulo, artista
-            return musica, f"{artista} - {titulo}"
-    logger.warning("flashback_reserva_indisponivel programa_id=%s tentativas=%s", programa.id, min(len(pool), 6))
+            query = f"{artista} - {titulo}"
+            duracao = duracao_musica_s(musica, CONFIG_RELOGIO)
+            if plano_relogio is None or musica_cabe(duracao, plano_relogio, CONFIG_RELOGIO):
+                return musica, query
+            if musica_cabe(duracao, plano_relogio, CONFIG_RELOGIO, estrito=False) and (
+                melhor_buscada is None or duracao > duracao_musica_s(melhor_buscada[0], CONFIG_RELOGIO)
+            ):
+                melhor_buscada = musica, query
+
+    primeira_que_cabe_no_teto = None
+    for artista, titulo, musica in videos_catalogados(db, rotacao, ids, titulos, programa.musicas_bloqueadas):
+        musica.titulo, musica.canal = titulo, artista
+        query = f"{artista} - {titulo}"
+        duracao = duracao_musica_s(musica, CONFIG_RELOGIO)
+        if plano_relogio is None or musica_cabe(duracao, plano_relogio, CONFIG_RELOGIO):
+            return musica, query
+        if primeira_que_cabe_no_teto is None and musica_cabe(duracao, plano_relogio, CONFIG_RELOGIO, estrito=False):
+            primeira_que_cabe_no_teto = musica, query
+    if primeira_que_cabe_no_teto is not None or melhor_buscada is not None:
+        return primeira_que_cabe_no_teto or melhor_buscada
+    logger.warning("flashback_reserva_indisponivel programa_id=%s tentativas=%s", programa.id, tentativas)
     return None, "reserva_flashback"
 
 
@@ -2254,27 +2292,52 @@ def _ha_pedido_musica_pendente(db: Session, radialista: RadioConfig, programa: P
 
 
 def _resolver_musica_do_relogio(
-    db: Session, radialista: RadioConfig, programa: Programa, plano: Plano, novo_atendimento: bool
+    db: Session, radialista: RadioConfig, programa: Programa, plano: Plano, novo_atendimento: bool,
+    *, primeira_busca_falhou: bool = False,
 ) -> tuple[Plano, MusicaEncontrada | None, bool]:
     """Busca a faixa da etapa de musica antes de decidir o bloco: se nenhuma couber, o bloco passa a
     ser a alternativa do plano (reserva, link de preenchimento, etapa seguinte ou adiantamento).
-    Devolve (plano, musica, buscou). Com pedido de musica pendente a busca fica pro caminho normal."""
-    buscou = False
-    for _ in range(3):
-        if plano.acao != "musica":
-            break
-        if plano.aceita_pedido_musica and _ha_pedido_musica_pendente(db, radialista, programa, novo_atendimento):
-            return plano, None, False
+    Devolve (plano, musica, buscou). Com pedido de musica pendente a busca fica pro caminho normal.
+    No musical curado a cadeia é percorrida até sair da música e as etapas sem faixa ficam marcadas como
+    puladas; nos outros formatos são até 3 etapas."""
+    curado = formato_do_programa(programa).id == ID_CURADO
+    buscou, tentativas = False, 0
+    puladas = list(plano.puladas)
+    ignorar_pedidos = primeira_busca_falhou
+    while plano.acao == "musica" and (curado or tentativas < 3):
+        tentativas += 1
+        if plano.aceita_pedido_musica:
+            if ignorar_pedidos:
+                plano = replace(plano, aceita_pedido_musica=False)
+            elif _ha_pedido_musica_pendente(db, radialista, programa, novo_atendimento):
+                return plano, None, False
         buscou = True
-        musica = _buscar_musica_para_bloco(db, programa, plano.tipo_bloco, plano_relogio=plano)
-        if musica is not None:
-            return plano, musica, True
+        if not primeira_busca_falhou:
+            musica = _buscar_musica_para_bloco(db, programa, plano.tipo_bloco, plano_relogio=plano)
+            if musica is not None:
+                return plano, musica, True
+        primeira_busca_falhou = False
+        if curado and plano.etapa.regra.modo == "musica":
+            # Etapas musicais contíguas já formam uma janela única no relógio.
+            fim = plano.etapa.inicio
+            for etapa in (plano.etapa, *plano.seguintes):
+                if etapa.inicio != fim or etapa.regra.modo != "musica":
+                    break
+                puladas.append(etapa.chave)
+                fim = etapa.fim
         if plano.alternativa is None:
             break
         logger.info("relogio_sem_musica_que_caiba programa_id=%s etapa=%s alternativa=%s/%s", programa.id,
                     plano.etapa.chave, plano.alternativa.acao, plano.alternativa.tipo_bloco)
         plano = plano.alternativa
-    return plano, None, buscou and plano.acao == "musica"
+        if curado:
+            puladas.extend(plano.puladas)
+            plano = replace(plano, puladas=tuple(dict.fromkeys(puladas)))
+    if not curado:
+        return plano, None, buscou and plano.acao == "musica"
+    if buscou:
+        plano = replace(plano, puladas=tuple(dict.fromkeys(puladas)))
+    return plano, None, buscou
 
 
 def _citadas_que_cabem(plano: Plano, fala: str, musicas: list[MusicaEncontrada], programa_id: int,
@@ -2378,9 +2441,17 @@ def _registrar_duracao_fala(request_id: str, programa_id: int, tipo: str, fala: 
 
 
 def _resposta_pronta(decisao: DecisaoBloco, programa: Programa, cfg: ConfigRelogio) -> LiveProgramResponse:
-    """Vinheta ou patrocinador: conteúdo fixo, sem LLM (contrato comercial ou peça gravada)."""
+    """Peça pronta ou pausa com a cama musical, sem geração de locução."""
     agora = datetime.datetime.now(datetime.timezone.utc)
-    if decisao.vinheta is not None:
+    if decisao.tipo == "pausa":
+        # O painel aplica até 5 s de pausa e mantém a cama ligada.
+        espaco = decisao.plano.espaco_s if decisao.plano else None
+        pausa_ms = 5000 if espaco is None else min(5000, max(0, int(1000 * espaco)))
+        resposta = LiveProgramResponse(tipo="pausa", fala="", criado_em=agora, programa_atual=programa.nome,
+                                       audio_status="nao_aplicavel", pausa_antes_ms=pausa_ms,
+                                       passos_roteiro=decisao.passos_roteiro)
+        duracao = None
+    elif decisao.vinheta is not None:
         vinheta = decisao.vinheta
         resposta = LiveProgramResponse(
             tipo="vinheta", fala=(vinheta.texto or "").strip(), criado_em=agora, programa_atual=programa.nome,
@@ -2872,7 +2943,7 @@ def _gerar_proxima_fala(
     portas = _portas()
 
     decisao = decidir_bloco(entrada, portas)
-    if decisao.vinheta is not None or decisao.patrocinador is not None:
+    if decisao.vinheta is not None or decisao.patrocinador is not None or decisao.tipo == "pausa":
         return _resposta_pronta(decisao, programa, cfg_relogio)
     if llm_indisponivel():
         # Provedor sem saldo/credencial: falha rápida ANTES de buscar música (YouTube/Spotify/yt-dlp gastam
@@ -2880,6 +2951,15 @@ def _gerar_proxima_fala(
         logger.info("live_proxima_llm_indisponivel programa_id=%s", programa.id)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MENSAGEM_SEM_CREDITO)
     resolucao = resolver_musica_e_pedidos(entrada, decisao, portas)
+    if formato.id == ID_CURADO and decisao.plano is not None and decisao.plano.acao == "musica" \
+            and resolucao.musica is None:
+        # Havendo pedido pendente, a faixa só é resolvida depois que o roteiro escolhe a etapa de música.
+        decisao = decidir_bloco(entrada, portas, busca_musical_falhou=decisao)
+        if decisao.vinheta is not None or decisao.patrocinador is not None or decisao.tipo == "pausa":
+            return _resposta_pronta(decisao, programa, cfg_relogio)
+        resolucao = resolver_musica_e_pedidos(entrada, decisao, portas)
+    if decisao.plano is None and formato.id == ID_CURADO and decisao.categoria == "musica" and resolucao.musica is None:
+        return _resposta_pronta(reserva_sem_relogio(entrada, portas, decisao), programa, cfg_relogio)
     if resolucao.so_musica:
         return _resposta_so_musica(decisao, resolucao.musica, programa, cfg_relogio)
 

@@ -314,6 +314,294 @@ def test_i7_teto_de_musica_so_com_relogio_e_faixa_longa_nao_registrada(
     assert espiao == [{}]
 
 
+def _configurar_relogio_curado(db_session, account, programa, etapas, com_vinheta=True):
+    from app.live.relogio import RelogioHora
+
+    eventos, inicio = [], 0
+    for tipo, duracao in etapas:
+        eventos.append({"tipo": tipo, "inicio_s": inicio, "duracao_s": duracao, "natureza": "ajustavel"})
+        inicio += duracao
+    programa.relogio_hora = RelogioHora.model_validate({"eventos": eventos}).model_dump()
+    programa.perfil_programacao = "flashback"
+    vinheta = None
+    if com_vinheta:
+        vinheta = BibliotecaAudioItem(account_id=account.id, programa_id=programa.id, nome="Vinheta de passagem",
+                                      texto="Rádio Teste.", ativo=True, papel="passagem",
+                                      audio_path="passagem.mp3", duracao_segundos=6)
+        db_session.add(vinheta)
+    db_session.commit()
+    return vinheta
+
+
+@freeze_time("2026-11-10 15:00:10")
+@pytest.mark.parametrize("com_cota", [True, False])
+def test_reserva_percorre_os_salvos_ate_faixa_que_cabe_no_relogio(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch, com_cota,
+):
+    from unittest.mock import Mock
+
+    from app.config.redis_client import redis_client
+    from app.live.music import _CHAVE_COTA_YOUTUBE
+    from app.live.song_service import buscar_ou_criar_musica
+
+    radialista, programa, _ = com_relogio
+    _configurar_relogio_curado(db_session, account, programa, [
+        ("musica", 400), ("passagem", 30), ("musica", 3170),
+    ])
+    relogio = programa.relogio_hora
+    relogio = {**relogio, "eventos": [relogio["eventos"][0], {**relogio["eventos"][1], "hard_time": True},
+                                     relogio["eventos"][2]]}
+    programa.relogio_hora = relogio
+    faixas = [
+        ("ABBA", "Dancing Queen", 450), ("Queen", "Under Pressure", 450),
+        ("Madonna", "Like a Prayer", 450), ("Cher", "Believe", 450),
+        ("Donna Summer", "Hot Stuff", 220), ("a-ha", "Take on Me", 450),
+        ("Cyndi Lauper", "Time After Time", 250),
+    ]
+    programa.musicas_permitidas = [f"Artista {i} - Sem vídeo {i}" for i in range(6)] + [
+        f"{artista} - {titulo}" for artista, titulo, _ in faixas
+    ]
+    for i, (artista, titulo, duracao) in enumerate(faixas):
+        faixa = buscar_ou_criar_musica(db_session, titulo, artista)
+        faixa.youtube_video_id, faixa.youtube_titulo = f"video-{i}", titulo
+        faixa.youtube_canal, faixa.duracao_segundos = f"{artista} - Topic", duracao
+    db_session.commit()
+    # A primeira faixa que não deixa sobra proibida cabe pelo corte final que já está no cache.
+    redis_client.set("cache:musica_cortes:video-5", '{"inicio": 0, "fim": 252}')
+    if not com_cota:
+        redis_client.set(_CHAVE_COTA_YOUTUBE, "1")
+
+    resolver = Mock(return_value=None)
+    monkeypatch.setattr("app.live.router.resolver_musica_catalogada", resolver)
+    monkeypatch.setattr("app.live.router.buscar_musica", Mock(side_effect=AssertionError("busca genérica")))
+    monkeypatch.setattr("app.live.router.random.shuffle", lambda _: None)
+    monkeypatch.setattr("app.live.router._ordenar_pela_mistura", lambda db, programa, pool, ultimas: pool)
+    monkeypatch.setattr("app.live.router.duracoes_faixas", lambda candidatas: [None] * len(candidatas))
+    monkeypatch.setattr("app.live.audio_analysis._analisar", Mock(side_effect=AssertionError("analisa durante reserva")))
+
+    dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00")
+
+    assert (dados["tipo"], dados["video_id"], dados["duracao_prevista_s"]) == ("musica", "video-5", 252)
+    assert resolver.call_count == (6 if com_cota else 0)
+    assert [m.video_id for m in db_session.query(MusicaHistorico).all()] == ["video-5"]
+
+
+@freeze_time("2026-11-10 15:00:10")
+def test_curado_sem_relogio_pula_musica_indisponivel_ate_vinheta_e_avanca(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch,
+):
+    radialista, programa, patrocinadores = com_relogio
+    programa.relogio_hora = None
+    programa.perfil_programacao = "flashback"
+    vinheta = BibliotecaAudioItem(account_id=account.id, programa_id=programa.id, nome="Passagem",
+                                  ativo=True, papel="passagem", audio_path="passagem.mp3", duracao_segundos=6)
+    db_session.add(vinheta)
+    db_session.flush()
+    programa.estrutura_blocos = ["musica", "vinheta:9999", f"vinheta:{vinheta.id}",
+                                 f"patrocinador:{patrocinadores[0].id}"]
+    db_session.commit()
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", lambda *a, **k: None)
+    prompts = _prompts(monkeypatch)
+
+    dados = _post(client, account, auth_headers, radialista, programa, total_falas=0, historico=["abertura: Olá"])
+    assert (dados["tipo"], dados["vinheta_id"], dados["passos_roteiro"], dados["video_id"]) == (
+        "vinheta", vinheta.id, 3, None,
+    )
+    seguinte = _post(client, account, auth_headers, radialista, programa, total_falas=dados["passos_roteiro"],
+                     historico=["abertura: Olá", "vinheta: Rádio Teste."])
+    assert seguinte["patrocinador_id"] == patrocinadores[0].id
+    assert prompts == []
+
+
+@freeze_time("2026-11-10 15:00:10")
+@pytest.mark.parametrize("tipo", ["musica", "identificacao"])
+def test_curado_sem_relogio_entrega_pausa_sem_vinheta(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch, tipo,
+):
+    radialista, programa, patrocinadores = com_relogio
+    programa.relogio_hora = None
+    programa.perfil_programacao = "flashback"
+    programa.estrutura_blocos = [tipo, f"patrocinador:{patrocinadores[0].id}"]
+    db_session.commit()
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", lambda *a, **k: None)
+    prompts = _prompts(monkeypatch)
+    historico = ["abertura: Primeira fala", "musica: Anúncio sem faixa"]
+
+    dados = _post(client, account, auth_headers, radialista, programa, total_falas=2, historico=historico)
+    assert (dados["tipo"], dados["fala"], dados["pausa_antes_ms"], dados["passos_roteiro"]) == ("pausa", "", 5000, 1)
+    seguinte = _post(client, account, auth_headers, radialista, programa, total_falas=2 + dados["passos_roteiro"],
+                     historico=[*historico, "pausa: "])
+    assert seguinte["patrocinador_id"] == patrocinadores[0].id
+    assert prompts == []
+
+
+@freeze_time("2026-11-10 15:00:10")
+def test_musica_sem_faixa_percorre_cadeia_ate_vinheta_e_avanca(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch,
+):
+    from unittest.mock import Mock
+
+    radialista, programa, _ = com_relogio
+    vinheta = _configurar_relogio_curado(db_session, account, programa, [
+        ("musica", 160), ("musica", 100), ("participacao", 10),
+        *(("musica", 260), ("participacao", 10)) * 2, ("musica", 260), ("passagem", 30), ("musica", 2500),
+    ])
+    gerar = Mock(side_effect=AssertionError("o fallback para vinheta não deve gerar locução"))
+    monkeypatch.setattr("app.live.router.gerar_resposta", gerar)
+    buscas = []
+
+    def buscar(db, programa, tipo, *, plano_relogio):
+        buscas.append(plano_relogio.etapa.chave)
+        if plano_relogio.etapa.chave == "0:1100":
+            return MusicaEncontrada(video_id="faixa-seguinte", titulo="Faixa", canal="Artista", duracao_segundos=190)
+        return None
+
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", buscar)
+    dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00")
+    assert (dados["tipo"], dados["vinheta_id"], dados["video_id"]) == ("vinheta", vinheta.id, None)
+    assert buscas == ["0:0", "0:270", "0:540", "0:810"]
+    assert {*buscas, "0:160"}.issubset(dados["relogio"]["puladas"])
+
+    seguinte = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:16-03:00",
+                     historico=["comentario: Antes da música", "vinheta: Rádio Teste."])
+    assert (seguinte["tipo"], seguinte["video_id"], buscas[-1]) == ("musica", "faixa-seguinte", "0:1100")
+    gerar.assert_not_called()
+
+
+@freeze_time("2026-11-10 15:00:10")
+def test_pedido_e_reserva_sem_faixa_entregam_vinheta_sem_anuncio(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch,
+):
+    from unittest.mock import Mock
+
+    from app.models.fila_ao_vivo import FilaAoVivo
+
+    radialista, programa, _ = com_relogio
+    vinheta = _configurar_relogio_curado(db_session, account, programa, [
+        ("musica", 300), ("passagem", 30), ("musica", 3270),
+    ])
+    programa.musicas_permitidas = ["Cher - Believe"]
+    pedido = FilaAoVivo(radio_config_id=radialista.id, tipo="musica", telefone="5511", nome="Ouvinte",
+                        mensagem_usuario="Pode tocar Believe?", musica_query="Cher - Believe")
+    db_session.add(pedido)
+    db_session.commit()
+    buscar_pedido = Mock(return_value=None)
+    buscar_reserva = Mock(return_value=None)
+    gerar = Mock(side_effect=AssertionError("o fallback para vinheta não deve anunciar o pedido"))
+    monkeypatch.setattr("app.live.router.buscar_musica", buscar_pedido)
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", buscar_reserva)
+    monkeypatch.setattr("app.live.router.gerar_resposta", gerar)
+
+    dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00")
+
+    assert (dados["tipo"], dados["vinheta_id"], dados["video_id"]) == ("vinheta", vinheta.id, None)
+    assert "0:0" in dados["relogio"]["puladas"]
+    buscar_pedido.assert_called_once()
+    buscar_reserva.assert_called_once()
+    gerar.assert_not_called()
+    db_session.refresh(pedido)
+    assert pedido.estado == "nao_atendido"
+
+
+@freeze_time("2026-11-10 15:00:10")
+@pytest.mark.parametrize("com_vinheta", [True, False])
+def test_curado_interrompe_a_terceira_fala_sem_musica(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch, com_vinheta,
+):
+    radialista, programa, _ = com_relogio
+    vinheta = _configurar_relogio_curado(db_session, account, programa, [("link", 60), ("musica", 3540)], com_vinheta)
+    prompts = _prompts(monkeypatch)
+
+    dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00",
+                  historico=["comentario: Primeira fala", "vinheta: Rádio Teste.", "musica: Anúncio sem faixa"])
+
+    assert dados["tipo"] == ("vinheta" if com_vinheta else "pausa")
+    assert dados["relogio"]["acao"] == "reserva"
+    assert prompts == []
+    if vinheta is not None:
+        assert dados["vinheta_id"] == vinheta.id
+    else:
+        assert (dados["fala"], dados["pausa_antes_ms"], dados["audio_status"]) == ("", 5000, "nao_aplicavel")
+
+
+def _relogio_com_hora_marcada(db_session, account, programa, etapas, marcada=1):
+    _configurar_relogio_curado(db_session, account, programa, etapas)
+    eventos = [dict(e) for e in programa.relogio_hora["eventos"]]
+    eventos[marcada]["hard_time"] = True
+    programa.relogio_hora = {**programa.relogio_hora, "eventos": eventos}
+    db_session.commit()
+
+
+def _blocos_sem_faixa(client, account, auth_headers, radialista, programa, segundos):
+    historico, blocos = ["musica: [Música(s) tocada(s) nesse bloco: Música - Artista]"], []
+    for segundo in segundos:
+        dados = _post(client, account, auth_headers, radialista, programa, historico=historico[-8:],
+                      inicio_previsto=f"2026-11-10T12:{segundo // 60:02}:{segundo % 60:02}-03:00")
+        historico.append(f"{dados['tipo']}: {dados['fala']}")
+        blocos.append(dados)
+    return blocos
+
+
+@freeze_time("2026-11-10 15:00:10")
+@pytest.mark.parametrize("compromisso", ["intervalo", "participacao"])
+def test_curado_sem_faixa_perto_da_hora_marcada_nao_repete_a_passagem_ate_ela(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch, compromisso,
+):
+    radialista, programa, _ = com_relogio
+    _relogio_com_hora_marcada(db_session, account, programa,
+                              [("musica", 150), (compromisso, 40), ("musica", 3410)])
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", lambda *a, **k: None)
+    _prompts(monkeypatch)
+
+    # Aos 70 s faltam 80 s para a hora marcada, dentro do adiantamento permitido (90 s).
+    blocos = _blocos_sem_faixa(client, account, auth_headers, radialista, programa, (10, 16, 70))
+
+    assert blocos[0]["tipo"] == "vinheta"
+    assert blocos[2]["tipo"] != "vinheta"
+    assert blocos[2]["relogio"]["acao"] in ("adiantamento", "intervalo")
+
+
+@freeze_time("2026-11-10 15:00:10")
+@pytest.mark.parametrize("compromisso", ["intervalo", "participacao", None])
+def test_curado_sem_faixa_nao_antecipa_a_hora_marcada_em_minutos(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch, compromisso,
+):
+    """None = o compromisso é o próprio encerramento do programa."""
+    radialista, programa, _ = com_relogio
+    if compromisso is None:
+        _configurar_relogio_curado(db_session, account, programa, [("musica", 3600)])
+    else:
+        _relogio_com_hora_marcada(db_session, account, programa,
+                                  [("musica", 600), (compromisso, 60), ("musica", 2940)])
+    buscas = []
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", lambda *a, **k: buscas.append(1))
+    prompts = _prompts(monkeypatch)
+
+    blocos = _blocos_sem_faixa(client, account, auth_headers, radialista, programa, (10, 16, 22, 28))
+
+    # No máximo as duas passagens da reserva; depois a cama segura até a faixa ou a hora marcada.
+    tipos = [b["tipo"] for b in blocos]
+    assert tipos[0] == "vinheta" and set(tipos) == {"vinheta", "pausa"} and tipos[-2:] == ["pausa", "pausa"]
+    assert blocos[-1]["pausa_antes_ms"] == 5000
+    assert len(buscas) == 4  # continua procurando faixa enquanto segura a hora marcada
+    assert prompts == []
+
+
+@freeze_time("2026-11-10 15:00:10")
+def test_curado_com_sobra_curta_para_musica_segue_a_fala_planejada(
+    client, account, auth_headers, com_relogio, db_session, monkeypatch,
+):
+    """Sobra menor que uma faixa é andamento normal da grade: não vira passagem antes da fala."""
+    radialista, programa, _ = com_relogio
+    _configurar_relogio_curado(db_session, account, programa, [("musica", 130), ("link", 60), ("musica", 3410)])
+    monkeypatch.setattr("app.live.router._buscar_musica_para_bloco", lambda *a, **k: None)
+    _prompts(monkeypatch)
+
+    dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00")
+
+    assert (dados["tipo"], bool(dados["fala"])) == ("comentario", True)
+
+
 @freeze_time("2026-11-10 15:24:00")
 def test_i8_intervalo_toca_os_patrocinadores_e_segue(client, account, auth_headers, com_relogio, monkeypatch):
     radialista, programa, patrocinadores = com_relogio

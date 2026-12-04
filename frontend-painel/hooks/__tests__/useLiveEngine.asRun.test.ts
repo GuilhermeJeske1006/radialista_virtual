@@ -112,6 +112,22 @@ it("vinheta tocada até o fim também é confirmada", async () => {
     .toEqual([["/live/1/programas/1/as-run/43", "confirmado"]]);
 });
 
+it("confirma a pausa do relógio depois de esperar, sem solicitar voz", async () => {
+  mocks.proxima.mockResolvedValueOnce(segmento({
+    tipo: "pausa", fala: "", audio_status: "nao_aplicavel", pausa_antes_ms: 5000,
+  }));
+  await iniciar();
+  await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+  expect(relatos()).toEqual([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+
+  expect(mocks.tts).not.toHaveBeenCalled();
+  expect(players).toHaveLength(0);
+  expect(relatos()).toEqual([
+    ["/live/1/programas/1/as-run/42", { method: "POST", body: JSON.stringify({ status: "confirmado" }) }],
+  ]);
+});
+
 it("bloco que não chega ao fim por pausa não é relatado", async () => {
   mocks.proxima.mockResolvedValueOnce(segmento());
   const hook = await iniciar();

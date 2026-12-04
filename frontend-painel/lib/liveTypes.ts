@@ -83,6 +83,7 @@ export type ProgramSegment = ConfirmacaoPedido & {
   duracao_segundos?: number;
   // Campo legado. O player aplica apenas pausa_antes_ms, antes do conteúdo preparado.
   intervalo_ms?: number | null;
+  // Com tipo "pausa", este é todo o tempo do bloco. O player mantém a cama musical e confirma sem TTS.
   pausa_antes_ms?: number | null;
   duracao_alvo_segundos?: [number, number] | null;
   // Estimativa do backend (fala no ritmo calibrado da voz ou medida, músicas, vinhetas) -- encadeia o

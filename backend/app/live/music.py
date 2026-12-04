@@ -317,6 +317,10 @@ SEGUNDOS_PULAR_AO_VIVO = 15
 _CHAVE_COTA_YOUTUBE = "cb:youtube_quota"
 
 
+class CotaYouTubeEsgotada(Exception):
+    """A busca não pôde ser concluída por falta de cota."""
+
+
 def _segundos_ate_reset_cota() -> int:
     """A cota diária da YouTube Data API zera à meia-noite de America/Los_Angeles."""
     from datetime import datetime, timedelta
@@ -327,7 +331,7 @@ def _segundos_ate_reset_cota() -> int:
     return max(60, int((meia_noite - agora).total_seconds()))
 
 
-def _cota_youtube_esgotada() -> bool:
+def cota_youtube_esgotada() -> bool:
     return bool(redis_client.get(_CHAVE_COTA_YOUTUBE))
 
 
@@ -337,7 +341,7 @@ def _youtube_get(url: str, params: dict):
     Devolve a resposta ou None quando a cota esgotou/está bloqueada (403/429); levanta httpx.HTTPError
     nos demais erros. Com a cota esgotada, nenhuma chamada sai até o reset diário.
     """
-    if _cota_youtube_esgotada():
+    if cota_youtube_esgotada():
         return None
     resposta = httpx.get(url, params=params, headers={"X-goog-api-key": settings.youtube_api_key}, timeout=8.0)
     if resposta.status_code in (403, 429):
@@ -351,7 +355,7 @@ def _youtube_get(url: str, params: dict):
 
 
 
-def _buscar_itens(query: str) -> list[dict]:
+def _buscar_itens(query: str) -> list[dict] | None:
     if not settings.youtube_api_key:
         return []
 
@@ -377,7 +381,7 @@ def _buscar_itens(query: str) -> list[dict]:
         logger.warning("Falha na busca do YouTube: query=%r", query, exc_info=True)
         return []
     if resposta is None:  # cota esgotada: sem cache, para voltar a tentar após o reset
-        return []
+        return None
 
     itens = resposta.json().get("items", [])
     for item in itens:  # a API devolve entidades HTML ("Let&#39;s"): normaliza antes de cachear/falar
@@ -404,8 +408,14 @@ def _buscar_duracoes(video_ids: list[str]) -> dict[str, int]:
     """Duracao em segundos de cada video_id (so' os que o YouTube conseguir devolver --
     id invalido/removido fica de fora do dict, e o caller trata ausencia como 'desconhecida'
     em vez de bloquear a musica por causa de uma falha de rede ou de cota da API)."""
+    duracoes, _ = _buscar_duracoes_e_cota(video_ids)
+    return duracoes
+
+
+def _buscar_duracoes_e_cota(video_ids: list[str]) -> tuple[dict[str, int], bool]:
+    """Preserva as durações conhecidas e informa se a cota interrompeu a consulta."""
     if not video_ids or not settings.youtube_api_key:
-        return {}
+        return {}, False
 
     duracoes: dict[str, int] = {}
     faltantes = []
@@ -417,7 +427,7 @@ def _buscar_duracoes(video_ids: list[str]) -> dict[str, int]:
             faltantes.append(video_id)
 
     if not faltantes:
-        return duracoes
+        return duracoes, False
 
     params = {
         "part": "contentDetails",
@@ -428,9 +438,9 @@ def _buscar_duracoes(video_ids: list[str]) -> dict[str, int]:
         resposta = _youtube_get(YOUTUBE_VIDEOS_URL, params)
     except httpx.HTTPError:
         logger.warning("Falha ao buscar duracoes de videos no YouTube", exc_info=True)
-        return duracoes
+        return duracoes, False
     if resposta is None:
-        return duracoes
+        return duracoes, True
 
     for item in resposta.json().get("items", []):
         video_id = item["id"]
@@ -438,7 +448,7 @@ def _buscar_duracoes(video_ids: list[str]) -> dict[str, int]:
         duracoes[video_id] = segundos
         redis_client.set(f"cache:youtube_duracao:{video_id}", segundos, ex=_CACHE_TTL_DURACAO_SEGUNDOS)
 
-    return duracoes
+    return duracoes, False
 
 
 def _buscar_metadados_musica(video_id: str) -> dict:
@@ -522,6 +532,7 @@ def buscar_musica(
     artista_esperado: str | None = None,
     titulo_esperado: str | None = None,
     somente_estudio: bool = False,
+    sinalizar_cota: bool = False,
 ) -> MusicaEncontrada | None:
     """Busca a musica priorizando versao de estudio; se nao achar, cai pra versao ao vivo.
 
@@ -721,15 +732,32 @@ def buscar_musica(
     # resolver nenhuma combinação estrita; antes eram 2 buscas por resolução.
     # A mesma chamada de busca, orientada a upload de áudio limpo. Se não houver,
     # a busca geral abaixo continua aceitando a versão de estúdio válida disponível.
-    itens_estudio = _buscar_itens(f"{query} official audio")
-    duracoes = _buscar_duracoes([item["id"]["videoId"] for item in itens_estudio])
+    cota_interrompeu_busca = False
+
+    def buscar_itens(consulta: str) -> list[dict]:
+        nonlocal cota_interrompeu_busca
+        itens = _buscar_itens(consulta)
+        cota_interrompeu_busca |= itens is None
+        return itens or []
+
+    def buscar_duracoes(itens: list[dict]) -> dict[str, int]:
+        nonlocal cota_interrompeu_busca
+        ids = [item["id"]["videoId"] for item in itens]
+        if not sinalizar_cota:
+            return _buscar_duracoes(ids)
+        duracoes, sem_cota = _buscar_duracoes_e_cota(ids)
+        cota_interrompeu_busca |= sem_cota
+        return duracoes
+
+    itens_estudio = buscar_itens(f"{query} official audio")
+    duracoes = buscar_duracoes(itens_estudio)
     _geral: list[dict] | None = None
 
     def obter_itens_geral() -> list[dict]:
         nonlocal _geral
         if _geral is None:
-            _geral = _buscar_itens(query)
-            duracoes.update(_buscar_duracoes([item["id"]["videoId"] for item in _geral]))
+            _geral = buscar_itens(query)
+            duracoes.update(buscar_duracoes(_geral))
         return _geral
 
     # respeitar_genero relaxa primeiro que tudo (loop mais externo): genero pedido e' o sinal
@@ -777,6 +805,8 @@ def buscar_musica(
                 if resultado:
                     return _preencher_extras(resultado, duracoes)
 
+    if sinalizar_cota and (cota_interrompeu_busca or cota_youtube_esgotada()):
+        raise CotaYouTubeEsgotada
     logger.warning("Nenhuma musica encontrada: query=%r genero=%r", query, genero)
     return None
 

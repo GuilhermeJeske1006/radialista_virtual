@@ -71,6 +71,7 @@ class PortasEmissao:
     planejar_relogio: Funcao
     planejar_fechamento: Funcao
     resolver_musica_do_relogio: Funcao
+    pecas_do_relogio: Funcao
     buscar_vinheta_ativa: Funcao
     buscar_patrocinador_ativo: Funcao
     # Relógio do programa
@@ -117,6 +118,7 @@ class PortasEmissao:
         "planejar_relogio": "_planejar_relogio",
         "planejar_fechamento": "_planejar_fechamento",
         "resolver_musica_do_relogio": "_resolver_musica_do_relogio",
+        "pecas_do_relogio": "_pecas_do_relogio",
         "buscar_vinheta_ativa": "_buscar_vinheta_ativa",
         "buscar_patrocinador_ativo": "_buscar_patrocinador_ativo",
     }
