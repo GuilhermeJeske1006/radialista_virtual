@@ -38,7 +38,12 @@ CONFIG_PARTICIPACAO = {
                  r"\brecebi( aqui)? (uma|um) (mensagem|recado|pedido)",
                  r"\b(uma|um) ouvinte (que )?(pediu|mandou|escreveu)",
                  r"\bmuita gente (pediu|mandou)",
-                 r"\btem gente pedindo"),
+                 r"\btem gente pedindo",
+                 # Aniversário e recado sem registro (03/12: "tem gente fazendo aniversário hoje em Guabiruba").
+                 r"\btem (gente|alguem|ouvinte)( que esta| que)? (fazendo|faz|completando|completa) anivers",
+                 r"\b(um|uma) ouvinte( que)?( esta)? (fazendo|faz|completando|completa) anivers",
+                 r"\bfeliz aniversario (pra|para) (o |a )?(nosso|nossa) ouvinte",
+                 r"\b(chegou|veio|mandaram|mandou)( aqui)? (um |uma )?(recado|dedicatoria|pedido) de aniversario"),
     # Agradecimento por um envio que não está ligado a este bloco (02/12/2026: agradeceu sem nenhum pedido).
     # Exige a ligação ("pela mensagem", "a quem mandou") para não acusar um convite logo depois de um "obrigado".
     "agradecimento": (

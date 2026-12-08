@@ -425,8 +425,27 @@ def checar_duracao_minima(fala: str, ctx: "ContextoEmissao") -> list[Violacao]:
     )]
 
 
+# O locutor falando das próprias regras em vez de falar com o ouvinte (03/12: "eu não vou inventar qual gíria virou
+# título de música"). Texto normalizado, sem acento.
+_VAZAMENTO_RE = re.compile(
+    r"\b(eu )?(nao (vou|posso|devo)|prefiro nao) inventar\b"
+    r"|\bsem inventar (nada|dado|informacao|nome|historia)\b"
+    r"|\b(conforme|segundo|seguindo) (a|as) instruc(ao|oes)\b"
+    r"|\binstruc(ao|oes) (do|da|de) (sistema|prompt|roteiro)\b"
+    r"|\b(no|do) (meu )?prompt\b"
+    r"|\bnao (foi|esta) (informado|confirmado) (no|pelo) (sistema|roteiro|contexto)\b"
+    r"|\bcomo (um )?modelo de linguagem\b")
+
+
+def checar_vazamento(fala: str, ctx: "ContextoEmissao") -> list[Violacao]:
+    """Instrução interna na fala: a frase sai antes de virar voz."""
+    return [Violacao("instrucao_interna", frase, instrucao_retry="Não comente as suas instruções nem o que você não "
+                     "vai fazer; fale só com o ouvinte.")
+            for frase in frases(fala) if _VAZAMENTO_RE.search(_norm(frase))]
+
+
 CHECAGENS_POS_GERACAO: list[Checagem] = [checar_musicas, checar_promessas, checar_participacao,
-                                         checar_pedido_sem_mencao, checar_dados, checar_bairro]
+                                         checar_pedido_sem_mencao, checar_dados, checar_bairro, checar_vazamento]
 
 # Modo de cada regra (decisão D12 da F4): o nome do campo em settings. Regra fora daqui segue o da música.
 MODO_POR_REGRA = {
@@ -439,6 +458,7 @@ MODO_POR_REGRA = {
     "dado_sem_fonte": "validacao_dados_modo",
     "dado_vencido": "validacao_dados_modo",
     "bairro_errado": "validacao_local_modo",
+    "instrucao_interna": "validacao_vazamento_modo",
 }
 
 
