@@ -1,4 +1,5 @@
 import { Programa } from "./types";
+import type { TipoFinal } from "./passagem";
 
 export type MusicaBloco = {
   video_id: string;
@@ -13,6 +14,8 @@ export type MusicaBloco = {
   // Segundo (do video) em que o vocal entra -- ver lib/falaSobreIntro.ts. Ausente/null: o locutor
   // fala antes da musica; com valor, uma fala curta pode entrar sobre a introducao.
   inicio_vocal_segundos?: number | null;
+  // Como a faixa acaba (ficha de áudio): só num fade-out o player sai no ponto de passagem -- ver lib/passagem.ts.
+  tipo_final?: TipoFinal | null;
 };
 
 // Uma linha de dialogo multi-voz (ver ProgramaRadialista no backend) -- so vem preenchido
@@ -46,7 +49,12 @@ export type TentativaFaixa = {
   motivo?: string | null;
   segundos: number;
   substituta: boolean;
+  fim_planejado_s?: number | null;
+  tipo_final?: TipoFinal | null;
 };
+
+// Tempo sem voz nem música em primeiro plano antes de um som entrar.
+export type Silencio = { antes: "voz" | "musica"; ms: number };
 
 export type ProgramSegment = ConfirmacaoPedido & {
   // Faixas anunciadas que não chegaram a tocar: o próximo texto não pode tratá-las como tocadas.

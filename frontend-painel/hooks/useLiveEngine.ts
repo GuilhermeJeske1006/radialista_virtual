@@ -1,6 +1,7 @@
 "use client";
 
 import { informarBloco, cancelarBloco } from "../lib/blocosReproduzidos";
+import { PASSAGEM, comecaPorVoz, planejarSaida, type PlanoSaida, type TipoFinal } from "../lib/passagem";
 import { limiteMusicaMs } from "../lib/limiteMusica";
 import { confirmarParticipacao } from "../lib/participacoes";
 import { relatarAsRun, statusAsRunDoBloco, type ResultadoBloco } from "../lib/asRun";
@@ -29,7 +30,7 @@ import {
   ProgramaOpcao,
   ProgramSegment,
   SegmentoPreparado,
-  TentativaFaixa,
+  TentativaFaixa, Silencio,
 } from "../lib/liveTypes";
 
 declare global {
@@ -51,6 +52,12 @@ const ANTECEDENCIA_PREPARO_SEGUNDOS = 90;
 // Video que os players do YouTube tocam mudos por um instante so' pra "aquecer" o iframe (ver
 // aquecerPlayer) -- o de exemplo da documentacao da IFrame API do YouTube, estavel ha' anos.
 const VIDEO_AQUECIMENTO = "M7lc1UVf-VE";
+// Assinatura sonora própria entre uma música e outra (gerada por backend/scripts/gerar_audio_proprio.py).
+const ASSINATURA_PASSAGEM = "/audio/assinatura-passagem.mp3";
+// Outro player segura a transmissão por até 60 s depois do último sinal: insiste um pouco além disso.
+const ESPERA_OUTRO_PLAYER_MS = 10_000;
+const TENTATIVAS_OUTRO_PLAYER = 7;
+const MAX_PREPAROS_PERDIDOS = 2;
 
 // Eventos de quem esta' usando um player persistente agora (faixa de fundo ou musica do bloco).
 type EventosPlayer = {
@@ -252,6 +259,12 @@ function anunciadasQueNaoTocaram(
     .map((m) => m.titulo);
 }
 
+// Recusa do servidor (409) cujo motivo casa com o padrão.
+function conflito(erro: unknown, motivo: RegExp): boolean {
+  const falha = erro as { status?: number; message?: string } | null;
+  return falha?.status === 409 && motivo.test(falha.message ?? "");
+}
+
 export function useLiveEngine() {
   const recuperacaoTextoRef = useRef(new RecuperacaoAoVivo());
   const recuperacaoVozRef = useRef(new RecuperacaoAoVivo());
@@ -338,7 +351,7 @@ export function useLiveEngine() {
   // o iframe do fundo ja' chegou a tocar midia (ver aquecerPlayer).
   const bgAquecidoRef = useRef(false);
   // faixa de fundo da transmissao em andamento -- null = sem transmissao (player so' aquecido/parado).
-  const bgSessaoRef = useRef<{ videoId: string; inicio: number; fim: number | null } | null>(null);
+  const bgSessaoRef = useRef<{ videoId: string; inicio: number; fim: number | null; titulo?: string } | null>(null);
   const bgIntervaloFimRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const bgFadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const musicFadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -354,6 +367,15 @@ export function useLiveEngine() {
   const gravacaoBlobsRef = useRef<Blob[]>([]);
   const falhasBlocoRef = useRef<string[]>([]);
   const tentativasBlocoRef = useRef<TentativaFaixa[]>([]);
+  const silenciosBlocoRef = useRef<Silencio[]>([]);
+  // quando o último som em primeiro plano acaba; null enquanto algum está no ar
+  const fimSomRef = useRef<{ em: number; musica: boolean } | null>(null);
+  // final de um fade-out que ainda toca por baixo do bloco seguinte
+  const caudaMusicaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const assinaturaRef = useRef<HTMLAudioElement | null>(null);
+  // avisos de bloco ao servidor saem em ordem, sem segurar o áudio
+  const filaEventosRef = useRef<Promise<unknown>>(Promise.resolve());
+  const preparosPerdidosRef = useRef(0);
   // Captura do áudio da aba (música + fala + vinhetas como foram ao ar). null = sem captura:
   // o export cai no fallback de só falas/vinhetas TTS (gravacaoBlobsRef).
   const gravacaoAbaRef = useRef<GravacaoAba | null>(null);
@@ -685,6 +707,7 @@ export function useLiveEngine() {
         const desmutarQuandoComecarDeVerdade = () => {
           if (desmutado) return;
           desmutado = true;
+          registrarEntradaSom("voz");
           audio.muted = false;
           fadeVolumeAudioElemento(audio, FADE_BORDA_FALA_MS, 1);
         };
@@ -780,6 +803,8 @@ export function useLiveEngine() {
         if (audioFalaRef.current === audio) {
           audioFalaRef.current = null;
         }
+        // por cima de uma música não há fim de som: ela segue no ar
+        if (desmutado && !musicStopRef.current) fimSomRef.current = { em: Date.now(), musica: false };
         return (Date.now() - inicio) / 1000;
       }
       return 0;
@@ -870,6 +895,45 @@ export function useLiveEngine() {
     const div = document.createElement("div");
     div.id = id;
     raiz.appendChild(div);
+  }
+
+  function registrarEntradaSom(antes: Silencio["antes"]) {
+    const anterior = fimSomRef.current;
+    fimSomRef.current = null;
+    if (anterior && silenciosBlocoRef.current.length < 8) {
+      silenciosBlocoRef.current.push({ antes, ms: Math.max(0, Math.round(Date.now() - anterior.em)) });
+    }
+  }
+
+  function pararCaudaMusica() {
+    if (!caudaMusicaRef.current) return;
+    clearTimeout(caudaMusicaRef.current);
+    caudaMusicaRef.current = null;
+    if (musicFadeIntervalRef.current) {
+      clearInterval(musicFadeIntervalRef.current);
+      musicFadeIntervalRef.current = null;
+    }
+    try {
+      musicPlayerRef.current?.stopVideo?.();
+      musicPlayerRef.current?.mute?.();
+    } catch {
+      // ignora falha ao parar o player
+    }
+  }
+
+  function tocarAssinatura() {
+    if (!paginaTemInteracao()) return;
+    const audio = new Audio(ASSINATURA_PASSAGEM);
+    audio.volume = 0.8;
+    assinaturaRef.current = audio;
+    audio.play().catch(() => {});
+  }
+
+  function pararPassagem() {
+    pararCaudaMusica();
+    try { assinaturaRef.current?.pause(); } catch { /* ignora falha ao pausar */ }
+    assinaturaRef.current = null;
+    fimSomRef.current = null;
   }
 
   function duckMusicaFundo(baixo: boolean) {
@@ -1058,6 +1122,7 @@ export function useLiveEngine() {
     let videoId: string;
     let inicioSegundos = 0;
     let fimSegundos: number | null = null;
+    let titulo = "";
     try {
       const musica = await apiFetch<{
         video_id: string;
@@ -1068,6 +1133,7 @@ export function useLiveEngine() {
       videoId = musica.video_id;
       inicioSegundos = musica.inicio_segundos ?? 0;
       fimSegundos = musica.fim_segundos ?? null;
+      titulo = (musica.titulo ?? "").slice(0, 200);
     } catch {
       return; // sem musica de fundo disponivel (sem chave do YouTube, etc.) -- segue so com as falas
     }
@@ -1079,7 +1145,7 @@ export function useLiveEngine() {
     }
     if (!window.YT || !window.YT.Player || !programaAtivoRef.current) return;
 
-    bgSessaoRef.current = { videoId, inicio: inicioSegundos, fim: fimSegundos };
+    bgSessaoRef.current = { videoId, inicio: inicioSegundos, fim: fimSegundos, titulo };
     // player ainda carregando: o onReady aplica a sessao
     if (!bgPlayerRef.current) criarPlayerPersistente(playerFundo);
     else aplicarSessaoFundo();
@@ -1100,9 +1166,10 @@ export function useLiveEngine() {
     // chamado quando a musica fica AUDIVEL (depois do unMute, nunca com a pagina sem interacao) --
     // e' o gatilho da fala sobre a introducao (ver falarSobreIntroducao).
     aoFicarAudivel?: () => void,
+    // como a faixa acaba e se o que vem depois dela começa por voz (consultado na hora da passagem)
+    passagem?: { tipoFinal?: TipoFinal | null; vozEmSeguida: () => boolean },
   ): Promise<{ segundos: number; falha?: string; iniciou?: boolean; concluiu?: boolean }> {
     const TIMEOUT_SEGURANCA_MS = limiteMusicaMs(duracaoSegundos, inicioSegundos, fimSegundos);
-    const POLL_FIM_MS = 500;
     const inicio = Date.now();
 
     return new Promise((resolvePromise) => {
@@ -1137,7 +1204,7 @@ export function useLiveEngine() {
         let vigiaInicioId: ReturnType<typeof setTimeout> | undefined;
         let intervaloFimId: ReturnType<typeof setInterval> | undefined;
         let vigiaProgressoId: ReturnType<typeof setInterval> | undefined;
-        const finalizar = (concluiu = false, falha?: string) => {
+        const finalizar = (concluiu = false, falha?: string, caudaMs = 0) => {
           if (finalizado) return;
           if (concluiu && musicDesmutadoRef.current) aoConcluir?.();
           finalizado = true;
@@ -1149,17 +1216,24 @@ export function useLiveEngine() {
           if (musicEventosRef.current === eventos) musicEventosRef.current = null;
           removerDesbloqueioAudio("musica");
           // para mas nao destroi: o iframe aquecido e' o que deixa a proxima faixa tocar com a
-          // pagina oculta (ver aquecerPlayer)
-          try {
-            musicPlayerRef.current?.stopVideo?.();
-            musicPlayerRef.current?.mute?.();
-          } catch {
-            // ignora falha ao parar o player
+          // pagina oculta (ver aquecerPlayer). Num fade-out com voz em seguida, o final segue por baixo dela.
+          if (caudaMs > 0) {
+            caudaMusicaRef.current = setTimeout(pararCaudaMusica, caudaMs);
+          } else {
+            try {
+              musicPlayerRef.current?.stopVideo?.();
+              musicPlayerRef.current?.mute?.();
+            } catch {
+              // ignora falha ao parar o player
+            }
           }
+          if (comecou) fimSomRef.current = { em: Date.now() + caudaMs, musica: true };
           // rampa de volta ao normal mesmo quando chega aqui sem passar pelo fade antecipado do
           // poll abaixo (ENDED natural, erro, timeout de seguranca) -- melhor uma rampa curta que
           // um salto instantaneo de volume nesses casos tambem.
-          if (bgProntoRef.current) fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, VOLUME_FUNDO_NORMAL, FADE_DUCK_MS);
+          if (bgProntoRef.current) {
+            fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, caudaMs > 0 ? VOLUME_FUNDO_BAIXO : VOLUME_FUNDO_NORMAL, FADE_DUCK_MS);
+          }
           setMusicaAtual(null);
           setMusicaFimSegundos(null);
           setEstagioAtual("idle");
@@ -1194,6 +1268,12 @@ export function useLiveEngine() {
         const carregar = () => {
           const player = musicPlayerRef.current;
           if (finalizado || !player) return;
+          // a cauda da anterior acaba aqui, sem que o timer dela pare esta
+          if (caudaMusicaRef.current) {
+            clearTimeout(caudaMusicaRef.current);
+            caudaMusicaRef.current = null;
+          }
+          if (fimSomRef.current?.musica) tocarAssinatura();
           // fade de saida da faixa anterior ainda rodando nao pode brigar com o volume desta
           if (musicFadeIntervalRef.current) {
             clearInterval(musicFadeIntervalRef.current);
@@ -1214,23 +1294,29 @@ export function useLiveEngine() {
 
           // corta antes de silencio longo/fala no final da faixa (analisado no backend, ver
           // app/live/audio_analysis.py) -- sem isso tocaria ate o fim real do video, que pode
-          // ter trecho falado ou vazio. O fade de saida comeca um pouco antes do corte (em vez
-          // de cortar em volume cheio e so' depois subir o fundo) pra soar como um segue de
-          // estudio, nao um corte seco.
+          // ter trecho falado ou vazio. Como sair depende de como a faixa acaba (ver lib/passagem.ts).
           if (fimSegundos != null) {
-            let fadeIniciado = fimSegundos - FADE_MUSICA_SAIDA_S <= inicioSegundos;
+            let plano: PlanoSaida | null = null;
+            let fadeIniciado = false;
             intervaloFimId = setInterval(() => {
               // antes de esta faixa comecar, a posicao do player ainda e' a da anterior
               if (!comecou) return;
               const atual = musicPlayerRef.current?.getCurrentTime?.();
               if (typeof atual !== "number") return;
-              if (!fadeIniciado && atual >= fimSegundos - FADE_MUSICA_SAIDA_S) {
-                fadeIniciado = true;
-                fadeVolumeYoutube(musicPlayerRef.current, musicFadeIntervalRef, 0, FADE_MUSICA_MS);
-                if (bgProntoRef.current) fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, VOLUME_FUNDO_NORMAL, FADE_MUSICA_MS);
+              if (!plano) {
+                // num fade-out, só no ponto de passagem se sabe o que vem depois
+                const fade = passagem?.tipoFinal === "fade";
+                if (fade && atual < fimSegundos) return;
+                plano = planejarSaida(fimSegundos, passagem?.tipoFinal, fade && passagem!.vozEmSeguida());
+                fadeIniciado = plano.fadeAPartirS <= inicioSegundos;
               }
-              if (atual >= fimSegundos) finalizar(true);
-            }, POLL_FIM_MS);
+              if (!fadeIniciado && atual >= plano.fadeAPartirS) {
+                fadeIniciado = true;
+                fadeVolumeYoutube(musicPlayerRef.current, musicFadeIntervalRef, 0, plano.fadeMs);
+                if (bgProntoRef.current) fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, VOLUME_FUNDO_NORMAL, plano.fadeMs);
+              }
+              if (atual >= plano.seguirEmS) finalizar(true, undefined, plano.deixarCauda ? plano.fadeMs : 0);
+            }, PASSAGEM.INTERVALO_POSICAO_MS);
           }
         };
 
@@ -1265,6 +1351,7 @@ export function useLiveEngine() {
               const desmutar = () => {
                 if (finalizado || musicPlayerRef.current !== player) return;
                 musicDesmutadoRef.current = true;
+                registrarEntradaSom("musica");
                 player.unMute();
                 // fade cruzado: musica sobe de silencio enquanto o fundo desce pro lugar dela, em
                 // vez do salto instantaneo de antes (fundo mudo + musica em volume cheio na mesma
@@ -1385,6 +1472,7 @@ export function useLiveEngine() {
     ativa: () => boolean,
     aoConcluir?: (faixa: MusicaBloco) => void,
     falaSobreIntro?: FalaSobreIntro | null,
+    vozEmSeguida: () => boolean = () => false,
   ): Promise<number> {
     let segundos = 0;
     let atual = faixa;
@@ -1394,6 +1482,7 @@ export function useLiveEngine() {
         () => aoConcluir?.(atual), atual.duracao_segundos,
         // so' a faixa original tem o inicio do vocal medido; a substituta toca sem fala por cima
         tentativa === 0 ? falaSobreIntro?.aoFicarAudivel : undefined,
+        { tipoFinal: atual.tipo_final, vozEmSeguida },
       );
       segundos += resultado.segundos;
       tentativasBlocoRef.current.push({
@@ -1401,6 +1490,7 @@ export function useLiveEngine() {
         resultado: resultado.falha ? "falhou" : resultado.concluiu ? "concluida" : "interrompida",
         iniciou: resultado.iniciou === true, motivo: resultado.falha ?? null,
         segundos: Math.round(resultado.segundos * 1000) / 1000, substituta: tentativa > 0,
+        fim_planejado_s: atual.fim_segundos ?? null, tipo_final: atual.tipo_final ?? null,
       });
       if (resultado.falha) falhasBlocoRef.current.push(resultado.falha);
       if (falaSobreIntro && !falaSobreIntro.iniciada && resultado.falha && ativa()) {
@@ -1812,8 +1902,25 @@ export function useLiveEngine() {
 
     const transicao = new AbortController();
     transicaoRef.current = transicao;
+    // Assume o bloco durante a pausa, depois do registro do anterior: invertida a ordem, o servidor daria o
+    // anterior como interrompido. O áudio só entra com o bloco assumido.
+    const assumir = () => informarBloco(novaFala, "reproduzindo").then(() => null, (erro: unknown) => erro ?? new Error());
+    let assumido = filaEventosRef.current.then(assumir);
+    filaEventosRef.current = assumido;
     const pausaAplicadaMs = pausaAntesDoBloco(novaFala.pausa_antes_ms);
-    const podeTocar = await esperarTransicao(pausaAplicadaMs, transicao.signal);
+    let podeTocar = await esperarTransicao(pausaAplicadaMs, transicao.signal);
+    let falhaAssumir: unknown = podeTocar ? await assumido : null;
+    // outro player ainda segura a transmissão: a cama segue enquanto o sinal dele não vence
+    for (let i = 0; podeTocar && i < TENTATIVAS_OUTRO_PLAYER && conflito(falhaAssumir, /outro player/i); i++) {
+      setErro("Outro player está transmitindo este programa. Aguardando a vez, com a música de fundo.");
+      podeTocar = await esperarTransicao(ESPERA_OUTRO_PLAYER_MS, transicao.signal);
+      if (!podeTocar) break;
+      assumido = assumir();
+      falhaAssumir = await assumido;
+      if (!falhaAssumir) setErro("");
+    }
+    // pausar ou pular enquanto o servidor respondia também cancela
+    podeTocar = podeTocar && !transicao.signal.aborted;
     if (transicaoRef.current === transicao) transicaoRef.current = null;
     const desvio = medirDesvio(novaFala.inicio_bruto_ms, Date.now(), pausaAplicadaMs);
     if (podeTocar && desvio !== null) desvioPrevistoRef.current = desvio;
@@ -1821,7 +1928,10 @@ export function useLiveEngine() {
       if (preparado.audioUrl) URL.revokeObjectURL(preparado.audioUrl);
       preparado.audiosFalas?.forEach((a) => a.url && URL.revokeObjectURL(a.url));
       atualizarDuracaoFala(novaFala.id, 0);
-      void cancelarBloco(novaFala);
+      // se o servidor já o deu como no ar, cancelar não vale: registra a interrupção, sem faixa tocada
+      filaEventosRef.current = assumido.then((falha) => falha
+        ? cancelarBloco(novaFala)
+        : informarBloco(novaFala, "interrompido", { tentativas: [] })).catch(() => {});
       if (novaFala.pedido_id && novaFala.pedido_token && novaFala.pedido_programa_id) {
         try {
           await confirmarParticipacao(novaFala, "interrompido");
@@ -1832,17 +1942,24 @@ export function useLiveEngine() {
       return;
     }
 
-    try {
-      await informarBloco(novaFala, "reproduzindo");
-    } catch {
-      setErro("Não foi possível assumir a reprodução deste bloco. Confira se há outro player transmitindo.");
-      programaAtivoRef.current = false;
-      setProgramaAtivo(false);
+    if (falhaAssumir) {
       void cancelarBloco(novaFala);
       if (preparado.audioUrl) URL.revokeObjectURL(preparado.audioUrl);
       preparado.audiosFalas?.forEach(a => a.url && URL.revokeObjectURL(a.url));
+      // preparo vencido ou descartado no servidor: gera outro em vez de parar a transmissão
+      if (conflito(falhaAssumir, /preparo|token/i) && preparosPerdidosRef.current < MAX_PREPAROS_PERDIDOS) {
+        preparosPerdidosRef.current += 1;
+        descartarPreparo();
+        programaTimerRef.current = setTimeout(() => gerarProximaFala(), INTERVALO_PROGRAMA_MS);
+        return;
+      }
+      setErro("Não foi possível assumir a reprodução deste bloco. Confira se há outro player transmitindo.");
+      programaAtivoRef.current = false;
+      setProgramaAtivo(false);
+      pararMusicaFundo();
       return;
     }
+    preparosPerdidosRef.current = 0;
     const heartbeatBloco = novaFala.bloco_id ? setInterval(() => {
       informarBloco(novaFala, "heartbeat").catch(() => {});
     }, 20000) : null;
@@ -1859,6 +1976,7 @@ export function useLiveEngine() {
     let linhasConcluidas = 0;
     falhasBlocoRef.current = [];
     tentativasBlocoRef.current = [];
+    silenciosBlocoRef.current = [];
     const faixasExecutadas: MusicaBloco[] = [];
 
     if (novaFala.video_id) {
@@ -1921,6 +2039,8 @@ export function useLiveEngine() {
               }
             },
             indice === 0 ? falaSobreIntro : null,
+            // dentro do bloco vem outra música; depois da última, o próximo bloco já preparado
+            () => indice === bloco.length - 1 && comecaPorVoz(filaPreparoRef.current?.espiar()),
           );
         }
         // a fala sobre a introducao ja' acabou (ou foi cortada) quando a musica termina; so' garante que o
@@ -1954,11 +2074,10 @@ export function useLiveEngine() {
     if (preparado.audiosFalas?.length) falaDoBlocoConcluida = linhasConcluidas === preparado.audiosFalas.length;
     if (novaFala.pedido_id && novaFala.pedido_token && novaFala.pedido_programa_id) {
       const interrompido = execucaoAtualRef.current !== minhaExecucao || !programaAtivoRef.current;
-      try {
-        await confirmarParticipacao(novaFala, participacaoConcluida ? "executado" : interrompido ? "interrompido" : "falhou");
-      } catch {
+      const desfecho = participacaoConcluida ? "executado" : interrompido ? "interrompido" : "falhou";
+      filaEventosRef.current = filaEventosRef.current.then(() => confirmarParticipacao(novaFala, desfecho)).catch(() => {
         setErro("Não foi possível confirmar o resultado da participação. Confira o pedido na fila antes de reenfileirar.");
-      }
+      });
     }
 
     if (heartbeatBloco) clearInterval(heartbeatBloco);
@@ -1970,17 +2089,19 @@ export function useLiveEngine() {
     if (statusAsRun && radialistaIdRef.current && programaIdRef.current) {
       relatarAsRun(radialistaIdRef.current, programaIdRef.current, novaFala.as_run_evento_id, statusAsRun).catch(() => {});
     }
-    try {
-      await informarBloco(novaFala, resultadoBloco, {
-        duracao_s: Math.round(duracaoBlocoSegundos * 1000) / 1000,
-        motivo: falhasBlocoRef.current[0] ?? (resultadoBloco === "falhou" ? "audio_incompleto" : undefined),
-        falhas: falhasBlocoRef.current.slice(0, 8),
-        faixas_executadas: faixasExecutadas,
-        tentativas: novaFala.video_id ? tentativasBlocoRef.current.slice(0, 8) : undefined,
-      });
-    } catch {
+    // os valores são copiados agora: o bloco seguinte já reusa as refs enquanto este registro sobe
+    const registro = {
+      duracao_s: Math.round(duracaoBlocoSegundos * 1000) / 1000,
+      motivo: falhasBlocoRef.current[0] ?? (resultadoBloco === "falhou" ? "audio_incompleto" : undefined),
+      falhas: falhasBlocoRef.current.slice(0, 8),
+      faixas_executadas: faixasExecutadas,
+      tentativas: novaFala.video_id ? tentativasBlocoRef.current.slice(0, 8) : undefined,
+      silencios: silenciosBlocoRef.current.slice(0, 8),
+      cama: bgSessaoRef.current?.titulo || undefined,
+    };
+    filaEventosRef.current = filaEventosRef.current.then(() => informarBloco(novaFala, resultadoBloco, registro)).catch(() => {
       setErro("O resultado deste bloco não foi confirmado. O contexto do atendimento não foi atualizado.");
-    }
+    });
     atualizarDuracaoFala(novaFala.id, duracaoBlocoSegundos);
     if (novaFala.video_id) {
       const atualizadas = falasProgramaRef.current.map(f => f.id === novaFala.id ? {
@@ -2062,6 +2183,7 @@ export function useLiveEngine() {
     limparTimerPrograma();
     pararFala();
     musicStopRef.current?.();
+    pararPassagem();
     gerarProximaFala(true);
   }
 
@@ -2075,6 +2197,7 @@ export function useLiveEngine() {
     limparTimerPrograma();
     pararFala();
     musicStopRef.current?.();
+    pararPassagem();
     descartarPreparo();
 
     gerandoFalaRef.current = true;
@@ -2225,6 +2348,7 @@ export function useLiveEngine() {
     setFalhasAudioConsecutivas(0);
     pararFala();
     musicStopRef.current?.();
+    pararPassagem();
     pararMusicaFundo();
     descartarPreparo();
 
@@ -2249,6 +2373,7 @@ export function useLiveEngine() {
       limparTimerPrograma();
       pararFala();
       musicStopRef.current?.();
+      pararPassagem();
       pararMusicaFundo();
       destruirPlayer(playerFundo);
       destruirPlayer(playerMusica);

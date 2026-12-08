@@ -1,6 +1,8 @@
 /** Mantém a escrita em ordem e sobrepõe a preparação do áudio dos próximos blocos. */
 export class FilaPreparo<Contexto, Texto, Preparado> {
-  private fila: { pronto: Promise<Preparado | null>; texto: Promise<Texto | null>; contaNaAntecedencia: boolean }[] = [];
+  private fila: {
+    pronto: Promise<Preparado | null>; texto: Promise<Texto | null>; contaNaAntecedencia: boolean; preparado?: Preparado | null;
+  }[] = [];
   private contexto: Promise<Contexto | null>;
   private cancelada = false;
   // Textos gerados (ou em geração) que ainda não chegaram a quem toca.
@@ -51,7 +53,8 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
       // unhandled rejection enquanto outro conteúdo ainda está tocando.
       this.contexto.catch(() => {});
       pronto.catch(() => {});
-      const entrada = { pronto, texto, contaNaAntecedencia: true };
+      const entrada: (typeof this.fila)[number] = { pronto, texto, contaNaAntecedencia: true };
+      pronto.then((preparado) => { entrada.preparado = preparado; }).catch(() => {});
       this.naoEntregues.add(texto);
       this.fila.push(entrada);
       texto.then((gerado) => {
@@ -62,6 +65,11 @@ export class FilaPreparo<Contexto, Texto, Preparado> {
         }
       }).catch(() => {});
     }
+  }
+
+  /** O próximo bloco, se já está pronto -- só olha, não retira. */
+  espiar(): Preparado | null {
+    return this.cancelada ? null : this.fila[0]?.preparado ?? null;
   }
 
   retirar(): Promise<Preparado | null> {
