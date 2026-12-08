@@ -9,6 +9,7 @@ import httpx
 from app.config.settings import settings
 from app.billing.contexto_ia import modelo_efetivo
 from app.tts.cache import cache_audio
+from app.tts.saldo import sinalizar_saldo_voz
 from app.tts.modelos import (MODELOS_COM_TAGS, MODELOS_SEM_CONTEXTO, MODELOS_V4, PAUSA_LONGA_RE, PONTUACAO_FECHAMENTO,
                              TAGS_SEGUIDAS, filtrar_voice_settings)
 from app.billing.consumo_ia import reservar, concluir, falhar, origem_do_uso
@@ -392,6 +393,7 @@ def _registrar_consumo_voz(response, payload) -> None:
 def _registrar_voz_pendente(payload, erro: BaseException) -> None:
     logger.warning("tts_pendente modelo=%s enviados=%s motivo=%s %s", payload["model_id"], len(payload["text"]),
                    type(erro).__name__, origem_do_uso())
+    sinalizar_saldo_voz(erro)
 
 
 def unidades_sintese(response, payload):

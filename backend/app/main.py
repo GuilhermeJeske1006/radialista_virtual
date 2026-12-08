@@ -212,6 +212,7 @@ async def criar_tabelas():
     recuperar_vinhetas_travadas()
     iniciar_scheduler_noticias()
     iniciar_scheduler_prewarm()
+    iniciar_scheduler_alertas()
     iniciar_scheduler_reprocessar_hmac()
     if not _scheduler_noticias.get_job("limpar_gravacoes"):
         _scheduler_noticias.add_job(_job_limpar_gravacoes, "interval", hours=1, id="limpar_gravacoes", max_instances=1)
@@ -267,6 +268,20 @@ def _job_preparar_falas_antecipadas():
         preparar_falas_antecipadas()
     except Exception:
         logger.warning("Falha na rodada de preparo antecipado de fala", exc_info=True)
+
+
+def _job_verificar_alertas():
+    from app.live.alertas import verificar_alertas
+    try:
+        verificar_alertas()
+    except Exception:
+        logger.warning("Falha na rodada de alertas do ao vivo", exc_info=True)
+
+
+def iniciar_scheduler_alertas():
+    if not _scheduler_noticias.get_job("alertas_ao_vivo"):
+        _scheduler_noticias.add_job(_job_verificar_alertas, "interval", minutes=1, id="alertas_ao_vivo",
+                                    coalesce=True, max_instances=1)
 
 
 def iniciar_scheduler_prewarm():
