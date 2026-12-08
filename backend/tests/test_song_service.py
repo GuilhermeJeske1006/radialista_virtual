@@ -239,7 +239,7 @@ def test_musica_catalogada_traz_inicio_do_vocal_medido_a_partir_do_inicio_salvo(
     chamadas = []
     monkeypatch.setattr(
         "app.live.song_service.obter_inicio_vocal",
-        lambda video_id, inicio, duracao: chamadas.append((video_id, inicio, duracao)) or 21.0,
+        lambda video_id, inicio, duracao, **kwargs: chamadas.append((video_id, inicio, duracao)) or 21.0,
     )
     monkeypatch.setattr(
         "app.live.song_service.buscar_musica",
