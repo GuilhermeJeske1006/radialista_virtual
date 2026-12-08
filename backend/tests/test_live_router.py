@@ -549,6 +549,21 @@ def test_musica_de_fundo_endpoint(client, account, auth_headers, radialista_e_pr
 
 
 @freeze_time(AGORA_UTC)
+def test_musica_de_fundo_de_arquivo_proprio_nao_busca_no_youtube(client, account, auth_headers, radialista_e_programa,
+                                                                db_session, monkeypatch):
+    radio_config, programa = radialista_e_programa
+    programa.musica_fundo_escolhida = "arquivo:synthwave"
+    db_session.commit()
+    monkeypatch.setattr("app.live.router.buscar_musica_fundo", lambda *a, **k: pytest.fail("não devia buscar"))
+    resposta = client.get(
+        f"/live/{radio_config.id}/programas/{programa.id}/musica-fundo", headers=auth_headers(account.id)
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["arquivo"] == "/audio/cama-synthwave.mp3"
+    assert resposta.json()["video_id"] == ""
+
+
+@freeze_time(AGORA_UTC)
 def test_musica_de_fundo_flashback_ativa_curadoria(client, account, auth_headers, radialista_e_programa,
                                                    db_session, monkeypatch):
     radio_config, programa = radialista_e_programa

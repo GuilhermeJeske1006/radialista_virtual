@@ -960,6 +960,7 @@ export default function EditarProgramaForm({
                 value={programa.musica_fundo_escolhida}
                 onChange={(e) => setPrograma({ ...programa, musica_fundo_escolhida: e.target.value })}
               />
+              <p className="text-xs text-fg/65 mt-1">Escreva arquivo:synthwave para usar a cama própria da Locufy, sem depender do YouTube.</p>
             </div>
           </div>
         </details>

@@ -452,6 +452,12 @@ class MusicaFundoResponse(BaseModel):
     fim_segundos: int | None = None
     tipo_final: str | None = None
     duracao_segundos: int | None = None
+    # cama de arquivo próprio, servido pelo painel; quando vem, não há vídeo
+    arquivo: str | None = None
+
+
+# Programa.musica_fundo_escolhida = "arquivo:<nome>" usa um áudio próprio (scripts/gerar_audio_proprio.py).
+CAMAS_PROPRIAS = {"synthwave": ("Cama synthwave própria", "/audio/cama-synthwave.mp3")}
 
 
 class MusicaSubstitutaRequest(BaseModel):
@@ -3172,6 +3178,11 @@ def buscar_musica_de_fundo(
     """Faixa instrumental pra tocar baixinho em loop entre as falas, sem deixar vazio no ar."""
     radialista = _buscar_radialista(db, account, radialista_id)
     programa = _buscar_programa(db, radialista, programa_id)
+
+    prefixo, _, nome = (programa.musica_fundo_escolhida or "").strip().partition(":")
+    if prefixo == "arquivo" and nome.strip() in CAMAS_PROPRIAS:
+        titulo, caminho = CAMAS_PROPRIAS[nome.strip()]
+        return MusicaFundoResponse(video_id="", titulo=titulo, arquivo=caminho)
 
     musica = buscar_musica_fundo(
         programa.generos_musicais,

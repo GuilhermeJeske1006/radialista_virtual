@@ -21,6 +21,8 @@ from app.models.programa import Programa
 from app.models.radio_config import RadioConfig
 
 EXPRESSOES_CONTADAS = ("depois", "almoço", "aumenta esse volume")
+# metas das passagens, em milissegundos de silêncio antes de o som entrar
+META_SILENCIO_MS = {"voz": 300, "musica": 1500}
 
 
 def _utc(valor: datetime.datetime) -> datetime.datetime:
@@ -61,6 +63,9 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     # O painel nem sempre manda o artista da faixa executada: vem da planejada com o mesmo vídeo.
     obras = [(f.get("canal") or planejadas.get(f["video_id"], {}).get("canal", ""), f["titulo"],
               _instante(r.get("fim_em"))) for b, r in no_ar for f in (b.musica or {}).get("executadas") or ()]
+
+    silencios = [s for _, r in no_ar for s in r.get("silencios") or ()]
+    passagens = Counter(t.get("tipo_final") or "sem_medida" for _, t in tentativas if t["resultado"] == "concluida")
 
     pedidos = db.query(FilaAoVivo).filter_by(programa_id=programa.id).all()
     pedidos = [p for p in pedidos if p.criado_em and _utc(p.criado_em).astimezone(ZoneInfo(timezone)).date() == data]
@@ -104,6 +109,14 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
         "falhas_de_faixa": [f"{t['titulo']}: {t.get('motivo') or t['resultado']}" for _, t in tentativas
                             if t["resultado"] == "falhou"],
         "substitutas": sum(1 for _, t in tentativas if t.get("substituta")),
+        "blocos_sem_faixa": [b.id for b, r in no_ar if r.get("tentativas")
+                             and not any(t.get("iniciou") or t["resultado"] == "concluida" for t in r["tentativas"])],
+        "maior_silencio_ms": {antes: max((s["ms"] for s in silencios if s["antes"] == antes), default=None)
+                              for antes in META_SILENCIO_MS},
+        "silencios_acima_da_meta": {antes: sum(s["antes"] == antes and s["ms"] > meta for s in silencios)
+                                    for antes, meta in META_SILENCIO_MS.items()},
+        "passagens_por_tipo_de_final": dict(passagens),
+        "camas": sorted({r["cama"] for _, r in no_ar if r.get("cama")}),
         "anuncios_divergentes": [b.id for b, r in no_ar if r.get("anuncio_divergente")],
         "retornos_tardios": [b.id for b, r in no_ar if r.get("tardios")],
         "sem_retorno": [b.id for b, r in no_ar if b.estado == "reproduzindo"],

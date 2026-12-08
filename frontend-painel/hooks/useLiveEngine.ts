@@ -1,6 +1,7 @@
 "use client";
 
 import { informarBloco, cancelarBloco } from "../lib/blocosReproduzidos";
+import { criarCamaArquivo, type CamaArquivo } from "../lib/camaArquivo";
 import { PASSAGEM, comecaPorVoz, planejarSaida, type PlanoSaida, type TipoFinal } from "../lib/passagem";
 import { limiteMusicaMs } from "../lib/limiteMusica";
 import { confirmarParticipacao } from "../lib/participacoes";
@@ -367,6 +368,8 @@ export function useLiveEngine() {
   const gravacaoBlobsRef = useRef<Blob[]>([]);
   const falhasBlocoRef = useRef<string[]>([]);
   const tentativasBlocoRef = useRef<TentativaFaixa[]>([]);
+  // cama de arquivo próprio; com ela no ar, o player de fundo do YouTube fica ocioso
+  const camaArquivoRef = useRef<CamaArquivo | null>(null);
   const silenciosBlocoRef = useRef<Silencio[]>([]);
   // quando o último som em primeiro plano acaba; null enquanto algum está no ar
   const fimSomRef = useRef<{ em: number; musica: boolean } | null>(null);
@@ -901,7 +904,7 @@ export function useLiveEngine() {
     const anterior = fimSomRef.current;
     fimSomRef.current = null;
     if (anterior && silenciosBlocoRef.current.length < 8) {
-      silenciosBlocoRef.current.push({ antes, ms: Math.max(0, Math.round(Date.now() - anterior.em)) });
+      silenciosBlocoRef.current.push({ antes, ms: Math.min(86_400_000, Math.max(0, Math.round(Date.now() - anterior.em))) });
     }
   }
 
@@ -936,9 +939,13 @@ export function useLiveEngine() {
     fimSomRef.current = null;
   }
 
+  function playerCama() {
+    return camaArquivoRef.current ?? bgPlayerRef.current;
+  }
+
   function duckMusicaFundo(baixo: boolean) {
-    if (!bgProntoRef.current || !bgPlayerRef.current) return;
-    fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, baixo ? VOLUME_FUNDO_BAIXO : VOLUME_FUNDO_NORMAL, baixo ? FADE_DUCK_ENTRADA_MS : FADE_DUCK_MS);
+    if (!bgProntoRef.current || !playerCama()) return;
+    fadeVolumeYoutube(playerCama(), bgFadeIntervalRef, baixo ? VOLUME_FUNDO_BAIXO : VOLUME_FUNDO_NORMAL, baixo ? FADE_DUCK_ENTRADA_MS : FADE_DUCK_MS);
   }
 
   // O Chrome nao carrega midia de um frame que nunca tocou nada enquanto a pagina esta' oculta
@@ -1010,7 +1017,7 @@ export function useLiveEngine() {
     player: bgPlayerRef,
     pronta: bgApiProntaRef,
     aquecido: bgAquecidoRef,
-    emUso: () => bgSessaoRef.current !== null,
+    emUso: () => bgSessaoRef.current !== null && !camaArquivoRef.current,
     aoPronto: () => aplicarSessaoFundo(),
     aoMudarEstado: (evento) => aoMudarEstadoFundo(evento),
     aoErro: (evento) => console.error("Erro no player da musica de fundo:", bgSessaoRef.current?.videoId, evento?.data),
@@ -1041,6 +1048,8 @@ export function useLiveEngine() {
       clearInterval(bgFadeIntervalRef.current);
       bgFadeIntervalRef.current = null;
     }
+    camaArquivoRef.current?.stopVideo();
+    camaArquivoRef.current = null;
     if (bgPlayerRef.current && bgApiProntaRef.current) {
       try {
         bgPlayerRef.current.stopVideo();
@@ -1088,7 +1097,7 @@ export function useLiveEngine() {
   function aplicarSessaoFundo() {
     const player = bgPlayerRef.current;
     const sessao = bgSessaoRef.current;
-    if (!player || !bgApiProntaRef.current || !sessao) return;
+    if (!player || !bgApiProntaRef.current || !sessao || camaArquivoRef.current) return;
     if (bgIntervaloFimRef.current) {
       clearInterval(bgIntervaloFimRef.current);
       bgIntervaloFimRef.current = null;
@@ -1116,6 +1125,22 @@ export function useLiveEngine() {
     }
   }
 
+  function iniciarCamaArquivo(url: string, titulo: string) {
+    if (!programaAtivoRef.current) return;
+    camaArquivoRef.current?.stopVideo();
+    const cama = criarCamaArquivo(url);
+    camaArquivoRef.current = cama;
+    bgSessaoRef.current = { videoId: "", inicio: 0, fim: null, titulo };
+    bgProntoRef.current = true;
+    const tocar = () => {
+      if (camaArquivoRef.current !== cama) return;
+      cama.setVolume(volumeAlvoFundo());
+      cama.playVideo().catch((err) => console.error("Falha ao tocar a cama musical:", err));
+    };
+    if (paginaTemInteracao()) tocar();
+    else registrarDesbloqueioAudio("fundo", tocar);
+  }
+
   async function iniciarMusicaFundo() {
     if (!radialistaIdRef.current || !programaIdRef.current || !ytApiPromiseRef.current) return;
 
@@ -1129,7 +1154,12 @@ export function useLiveEngine() {
         titulo: string;
         inicio_segundos?: number;
         fim_segundos?: number | null;
+        arquivo?: string | null;
       }>(`/live/${radialistaIdRef.current}/programas/${programaIdRef.current}/musica-fundo`);
+      if (musica.arquivo) {
+        iniciarCamaArquivo(musica.arquivo, (musica.titulo ?? "").slice(0, 200));
+        return;
+      }
       videoId = musica.video_id;
       inicioSegundos = musica.inicio_segundos ?? 0;
       fimSegundos = musica.fim_segundos ?? null;
@@ -1232,7 +1262,7 @@ export function useLiveEngine() {
           // poll abaixo (ENDED natural, erro, timeout de seguranca) -- melhor uma rampa curta que
           // um salto instantaneo de volume nesses casos tambem.
           if (bgProntoRef.current) {
-            fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, caudaMs > 0 ? VOLUME_FUNDO_BAIXO : VOLUME_FUNDO_NORMAL, FADE_DUCK_MS);
+            fadeVolumeYoutube(playerCama(), bgFadeIntervalRef, caudaMs > 0 ? VOLUME_FUNDO_BAIXO : VOLUME_FUNDO_NORMAL, FADE_DUCK_MS);
           }
           setMusicaAtual(null);
           setMusicaFimSegundos(null);
@@ -1313,7 +1343,7 @@ export function useLiveEngine() {
               if (!fadeIniciado && atual >= plano.fadeAPartirS) {
                 fadeIniciado = true;
                 fadeVolumeYoutube(musicPlayerRef.current, musicFadeIntervalRef, 0, plano.fadeMs);
-                if (bgProntoRef.current) fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, VOLUME_FUNDO_NORMAL, plano.fadeMs);
+                if (bgProntoRef.current) fadeVolumeYoutube(playerCama(), bgFadeIntervalRef, VOLUME_FUNDO_NORMAL, plano.fadeMs);
               }
               if (atual >= plano.seguirEmS) finalizar(true, undefined, plano.deixarCauda ? plano.fadeMs : 0);
             }, PASSAGEM.INTERVALO_POSICAO_MS);
@@ -1358,7 +1388,7 @@ export function useLiveEngine() {
                 // batida) -- e' o que soava "colado"/artificial na abertura do bloco.
                 player.setVolume(0);
                 fadeVolumeYoutube(player, musicFadeIntervalRef, 100, FADE_MUSICA_MS, 12, 0);
-                if (bgProntoRef.current) fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, 0, FADE_MUSICA_MS);
+                if (bgProntoRef.current) fadeVolumeYoutube(playerCama(), bgFadeIntervalRef, 0, FADE_MUSICA_MS);
                 aoFicarAudivel?.();
               };
               // sem interacao na pagina, unMute() faz o Chrome parar o video -- a faixa segue
@@ -2500,7 +2530,7 @@ export function useLiveEngine() {
       const falta = segundosParaFim(selecionado, radialistaDoSelecionado.timezone);
       if (falta !== null && falta <= FADE_FIM_PROGRAMA_S && bgProntoRef.current && !fadeFimIniciadoRef.current) {
         fadeFimIniciadoRef.current = true;
-        fadeVolumeYoutube(bgPlayerRef.current, bgFadeIntervalRef, 0, FADE_FIM_PROGRAMA_S * 1000);
+        fadeVolumeYoutube(playerCama(), bgFadeIntervalRef, 0, FADE_FIM_PROGRAMA_S * 1000);
       }
     }
 

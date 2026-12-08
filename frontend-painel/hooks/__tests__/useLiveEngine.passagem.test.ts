@@ -64,6 +64,7 @@ const eventos = () => mocks.api.mock.calls
   });
 
 let recusas: { status: number; message: string }[] = [];
+let cama: object | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -71,6 +72,7 @@ beforeEach(() => {
   players.length = 0;
   audios.length = 0;
   recusas = [];
+  cama = null;
   mocks.api.mockImplementation((path: string) => {
     if (path === "/config/radialistas") return Promise.resolve([{ id: 1, nome_locutor: "Ana", timezone: "UTC" }]);
     if (path === "/config/radialistas/1/programas") return Promise.resolve([
@@ -78,6 +80,7 @@ beforeEach(() => {
     ]);
     if (path === "/config/radio") return Promise.resolve({});
     if (path.endsWith("/preparo")) return Promise.resolve({ disponivel: false });
+    if (path.endsWith("/musica-fundo") && cama) return Promise.resolve(cama);
     if (path.endsWith("/eventos") && recusas.length) return Promise.reject(recusas.shift());
     if (path.includes("/ouvintes/transmissao/")) return Promise.resolve({ estado: "ok" });
     return Promise.reject(new Error("Sem cama musical neste teste"));
@@ -189,4 +192,21 @@ it("pausar durante a pausa antes do bloco registra a interrupção sem tocar nad
 
   expect(eventos()).toEqual(["10:reproduzindo", "10:interrompido"]);
   expect(players.every((p) => p.loadVideoById.mock.calls.length === 0)).toBe(true);
+});
+
+it("a cama de arquivo próprio toca sem player do YouTube e para junto com o programa", async () => {
+  cama = { video_id: "", titulo: "Cama synthwave própria", arquivo: "/audio/cama-synthwave.mp3" };
+  mocks.proxima.mockResolvedValueOnce(musica("v1"));
+  const hook = await iniciar();
+  await noAr();
+  await tocarAte(200);
+  await tocarAte(201.5);
+
+  expect(audios).toContain("/audio/cama-synthwave.mp3");
+  const registro = mocks.api.mock.calls.filter(([path]) => String(path).endsWith("/eventos"))
+    .map(([, init]) => JSON.parse(String(init.body))).find((corpo) => corpo.estado === "concluido");
+  expect(registro.cama).toBe("Cama synthwave própria");
+  expect(registro.tentativas[0]).toMatchObject({ tipo_final: "fade", fim_planejado_s: 200 });
+  expect(players.flatMap((p) => p.loadVideoById.mock.calls)).toHaveLength(1);
+  await act(async () => { hook.result.current.pausarPrograma(); });
 });

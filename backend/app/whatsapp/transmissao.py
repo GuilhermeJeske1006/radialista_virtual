@@ -120,6 +120,16 @@ class TentativaFaixa(BaseModel):
     motivo: str | None = Field(default=None, max_length=80, pattern=r"^[a-z0-9_:-]+$")
     segundos: float | None = Field(default=None, ge=0, le=86400)
     substituta: bool = False
+    # ponto de passagem usado e como a faixa acaba (ficha de áudio)
+    fim_planejado_s: float | None = Field(default=None, ge=0, le=86400)
+    tipo_final: Literal["fade", "seco", "coda"] | None = None
+
+
+class Silencio(BaseModel):
+    """Tempo sem voz nem música em primeiro plano antes de um som entrar."""
+
+    antes: Literal["voz", "musica"]
+    ms: int = Field(ge=0, le=86_400_000)
 
 
 class EventoPlayer(BaseModel):
@@ -132,6 +142,8 @@ class EventoPlayer(BaseModel):
     falhas: list[Annotated[str, Field(max_length=80, pattern=r"^[a-z0-9_:-]+$")]] = Field(default_factory=list, max_length=8)
     # None = painel que não relata tentativas: nenhuma reserva é desfeita ao fim do bloco.
     tentativas: list[TentativaFaixa] | None = Field(default=None, max_length=8)
+    silencios: list[Silencio] = Field(default_factory=list, max_length=8)
+    cama: str | None = Field(default=None, max_length=200)
 
 
 def _fechar_faixas(db, bloco, dados: "EventoPlayer") -> None:
@@ -232,6 +244,10 @@ def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_curren
             bloco.reproducao = {**(bloco.reproducao or {}), "fim_em": agora().isoformat(),
                 "duracao_s": dados.duracao_s, "motivo": dados.motivo,
                 "falhas": [f[:80] for f in dados.falhas]}
+            if dados.silencios:
+                bloco.reproducao = {**bloco.reproducao, "silencios": [s.model_dump() for s in dados.silencios]}
+            if dados.cama:
+                bloco.reproducao = {**bloco.reproducao, "cama": dados.cama}
             if dados.faixas_executadas:
                 executadas = [f.model_dump() for f in dados.faixas_executadas]
                 bloco.musica = {**(bloco.musica or {}), "executadas": executadas,

@@ -51,10 +51,11 @@ def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
     def tocou(hora, **extra):
         return {"inicio_em": f"2026-12-02T{hora}:00+00:00", "fim_em": f"2026-12-02T{hora}:30+00:00", **extra}
 
-    bloco(1, "concluido", "Depois do almoço, obrigado pela mensagem!", tocou("15:00"))
+    bloco(1, "concluido", "Depois do almoço, obrigado pela mensagem!", tocou(
+        "15:00", cama="Cama synthwave própria", silencios=[{"antes": "voz", "ms": 900}, {"antes": "voz", "ms": 100}]))
     bloco(2, "concluido", "", tocou("15:01", anuncio_divergente=True, tentativas=[
         {"titulo": "One", "resultado": "falhou", "motivo": "erro_150", "substituta": False},
-        {"titulo": "Africa", "resultado": "concluida", "substituta": True}]),
+        {"titulo": "Africa", "resultado": "concluida", "substituta": True, "tipo_final": "fade"}]),
           {"planejadas": [{"video_id": "v2", "titulo": "Africa", "canal": "Toto"}],
            "executadas": [{"video_id": "v2", "titulo": "Africa"}]})
     bloco(3, "concluido", "", tocou("15:10"), {"executadas": [{"video_id": "v3", "titulo": "Rosanna", "canal": "Toto"}]})
@@ -72,6 +73,10 @@ def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
     assert r["primeiro_inicio_local"] == "12:00:00" and r["atraso_inicio_segundos"] == 0
     assert r["duracao_falas_segundos"] == 30 and r["perguntas_nos_comentarios"] == 0
     assert r["chamadas_sem_pedido"] == 0 and r["vinhetas_distintas"] == 0
+    assert r["maior_silencio_ms"] == {"voz": 900, "musica": None}
+    assert r["silencios_acima_da_meta"] == {"voz": 1, "musica": 0}
+    assert r["passagens_por_tipo_de_final"] == {"fade": 1} and r["camas"] == ["Cama synthwave própria"]
+    assert r["blocos_sem_faixa"] == []
 
 
 def test_chamadas_sem_resposta_param_apos_duas_no_ar(db_session, account):
