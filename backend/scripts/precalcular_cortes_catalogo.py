@@ -1,36 +1,36 @@
-"""Pré-calcula os cortes (início/fim seguros) das faixas do catálogo FORA do servidor.
+"""Calcula, FORA do servidor, a ficha de áudio das faixas do catálogo: início, ponto de saída e tipo do final.
 
-Por quê: o yt-dlp do VPS da OVH é bloqueado pelo YouTube ("Sign in to confirm you're not a bot"), então em produção
-`app.live.audio_analysis.obter_cortes` nunca roda e toda faixa toca inteira, com introdução falada/clipe e cauda longa
-(30/11/2026). Num computador com IP residencial o yt-dlp funciona; este script faz a mesma análise lá e gera os comandos
-Redis que preenchem o cache que o servidor já lê (`cache:musica_cortes:<video_id>`, 30 dias).
+Por quê: o yt-dlp do VPS é bloqueado pelo YouTube ("Sign in to confirm you're not a bot"), então em produção
+`app.live.audio_analysis.obter_cortes` não roda e toda faixa toca inteira. Num computador com IP residencial a mesma
+análise funciona. A saída (uma ficha JSON por linha) é gravada no banco por `app.live.importar_fichas`, sem validade
+(o cache Redis usado antes vencia em 30 dias).
 
 Uso (a partir de backend/, com o .venv):
-  1) lista de faixas do catálogo (video_id e duração), pelo túnel do banco ou por ssh:
+  1) lista de faixas (video_id e duração, separados por tab):
        ssh ubuntu@HOST "cd /opt/locufy && docker compose exec -T postgres sh -c \
          'psql -U \\$POSTGRES_USER -d radialista -A -F \"\\t\" -t -c \
-          \"select youtube_video_id, duracao_segundos from musicas where status = 1 and duracao_segundos > 20\"'" > faixas.tsv
-     (ajuste o filtro de status ao que o catálogo usa)
-  2) PYTHONPATH=. .venv/bin/python scripts/precalcular_cortes_catalogo.py faixas.tsv > cortes.redis
-  3) ssh ubuntu@HOST "cd /opt/locufy && docker compose exec -T redis redis-cli" < cortes.redis
+          \"select youtube_video_id, duracao_segundos from musicas \
+            where youtube_video_id is not null and duracao_segundos > 20\"'" > faixas.tsv
+  2) PYTHONPATH=. .venv/bin/python scripts/precalcular_cortes_catalogo.py faixas.tsv >> fichas.jsonl
+  3) ssh ubuntu@HOST "cd /opt/locufy && docker compose exec -T backend python -m app.live.importar_fichas" < fichas.jsonl
 
-Só imprime comandos; nunca escreve em produção. Faixa cuja análise falha é ignorada (o servidor tenta sozinho depois).
+Só imprime; nunca escreve em produção. Faixa cuja análise falha fica de fora e pode ser tentada de novo.
 """
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import yt_dlp
 
 from app.live import audio_analysis
-from app.live.audio_analysis import _CACHE_TTL_SEGUNDOS, _analisar
 
 
 def _url_audio_local(video_id: str) -> str | None:
-    """Mesma extração do servidor, mas tentando o cliente padrão do yt-dlp e depois o android: num IP residencial um
-    dos dois costuma entregar o formato de áudio."""
+    """Mesma extração do servidor, mas tentando o cliente padrão do yt-dlp e depois os outros: num IP residencial um
+    deles costuma entregar o formato de áudio."""
     for cliente in (None, ["android"], ["ios"]):
         opcoes = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
-                  "socket_timeout": 15}
+                  "socket_timeout": 15, "logger": _Mudo()}
         if cliente:
             opcoes["extractor_args"] = {"youtube": {"player_client": cliente}}
         try:
@@ -43,29 +43,37 @@ def _url_audio_local(video_id: str) -> str | None:
     return None
 
 
-audio_analysis._url_audio_direta = _url_audio_local
+class _Mudo:
+    def debug(self, *_):
+        pass
+
+    warning = error = debug
 
 
-def linhas_redis(linhas) -> list[str]:
-    comandos = []
-    for linha in linhas:
-        partes = linha.strip().split("\t")
-        if len(partes) < 2 or not partes[0] or not partes[1].isdigit():
-            continue
-        video_id, duracao = partes[0], int(partes[1])
-        cortes = _analisar(video_id, duracao)
-        if cortes is None:
-            print(f"# sem análise: {video_id}", file=sys.stderr)
-            continue
-        valor = json.dumps({"inicio": cortes.inicio, "fim": cortes.fim})
-        comandos.append(f"SET cache:musica_cortes:{video_id} '{valor}' EX {_CACHE_TTL_SEGUNDOS}")
-        print(f"# {video_id}: início {cortes.inicio}s, fim {cortes.fim}", file=sys.stderr)
-    return comandos
+def ficha(linha: str) -> dict | None:
+    partes = linha.strip().split("\t")
+    if len(partes) < 2 or not partes[0] or not partes[1].isdigit():
+        return None
+    video_id, duracao = partes[0], int(partes[1])
+    cortes = audio_analysis._analisar(video_id, duracao)
+    if cortes is None:
+        print(f"# sem análise: {video_id}", file=sys.stderr)
+        return None
+    return {"video_id": video_id, "duracao": duracao, "inicio": cortes.inicio, "fim": cortes.fim,
+            "tipo_final": cortes.tipo_final}
+
+
+def main(caminho: str) -> None:
+    # fora do ar não há pressa: o download direto às vezes passa dos 25 s do servidor
+    audio_analysis._url_audio_direta = _url_audio_local
+    audio_analysis._TIMEOUT_FFMPEG_SEGUNDOS = 180
+    with open(caminho, encoding="utf-8") as arquivo, ThreadPoolExecutor(max_workers=4) as executor:
+        for resultado in executor.map(ficha, arquivo.readlines()):
+            if resultado:
+                print(json.dumps(resultado), flush=True)
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    with open(sys.argv[1], encoding="utf-8") as arquivo:
-        for comando in linhas_redis(arquivo):
-            print(comando)
+    main(sys.argv[1])

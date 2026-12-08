@@ -57,6 +57,11 @@ class Musica(Base):
     # de pular retry ainda), o status aqui e' so' pra visibilidade/curadoria futura.
     status: Mapped[str] = mapped_column(String, default="pendente")
 
+    # Ficha de áudio do vídeo: {video_id, inicio, fim, tipo_final, inicio_vocal, tocar_inteira, manual}. Calculada fora
+    # do servidor (scripts/precalcular_cortes_catalogo.py) e gravada por app.live.importar_fichas; não vence. Só vale
+    # para o vídeo que ela descreve.
+    ficha: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     criado_em: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.datetime.now(datetime.timezone.utc)
     )

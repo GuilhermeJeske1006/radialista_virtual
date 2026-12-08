@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config.redis_client import redis_client
-from app.live.audio_analysis import obter_cortes, obter_fim_seguro, obter_inicio_vocal
+from app.live.audio_analysis import obter_cortes, obter_fim_seguro, obter_inicio_vocal, obter_tipo_final
 from app.live.music import (
     CotaYouTubeEsgotada, MusicaEncontrada, _sem_acento, buscar_musica, cota_youtube_esgotada,
     eh_instrumental, titulo_ja_tocado, videos_quebrados,
@@ -103,21 +103,37 @@ def duracoes_catalogadas(db: Session, faixas: list[tuple[str, str]]) -> list[int
     return [por_chave.get(chave) for chave in chaves]
 
 
+def ficha_valida(musica: Musica) -> dict | None:
+    """A ficha de áudio gravada, se ainda descreve o vídeo catalogado (a troca de vídeo a invalida)."""
+    ficha = musica.ficha or {}
+    return ficha if ficha.get("video_id") == musica.youtube_video_id else None
+
+
 def _musica_encontrada_do_catalogo(musica: Musica, *, somente_cache: bool = False) -> MusicaEncontrada:
     metadados = musica.youtube_metadados or {}
-    dados_vocal = (musica.youtube_video_id, musica.youtube_inicio_segundos, musica.duracao_segundos)
-    if somente_cache:
-        fim = obter_cortes(musica.youtube_video_id, musica.duracao_segundos, somente_cache=True).fim
-        inicio_vocal = obter_inicio_vocal(*dados_vocal, somente_cache=True)
+    ficha = ficha_valida(musica)
+    inicio = musica.youtube_inicio_segundos or 0
+    if ficha:
+        inicio = max(inicio, ficha.get("inicio") or 0)
+        inteira = ficha.get("tocar_inteira")
+        fim, tipo_final = (None, None) if inteira else (ficha.get("fim"), ficha.get("tipo_final"))
+    elif somente_cache:
+        cortes = obter_cortes(musica.youtube_video_id, musica.duracao_segundos, somente_cache=True)
+        fim, tipo_final = cortes.fim, cortes.tipo_final
     else:
         fim = obter_fim_seguro(musica.youtube_video_id, musica.duracao_segundos)
-        inicio_vocal = obter_inicio_vocal(*dados_vocal)
+        tipo_final = obter_tipo_final(musica.youtube_video_id, musica.duracao_segundos)
+    inicio_vocal = ficha.get("inicio_vocal") if ficha else None
+    if inicio_vocal is None:
+        inicio_vocal = obter_inicio_vocal(musica.youtube_video_id, inicio, musica.duracao_segundos,
+                                          somente_cache=somente_cache)
     return MusicaEncontrada(
         video_id=musica.youtube_video_id,
         titulo=musica.youtube_titulo or musica.titulo,
         canal=musica.youtube_canal or "",
-        inicio_segundos=musica.youtube_inicio_segundos,
+        inicio_segundos=inicio,
         fim_segundos=fim,
+        tipo_final=tipo_final,
         inicio_vocal_segundos=inicio_vocal,
         descricao=metadados.get("descricao", ""),
         tags=metadados.get("tags") or [],

@@ -285,6 +285,8 @@ class MusicaBlocoItem(BaseModel):
     canal: str = ""
     inicio_segundos: int = 0
     fim_segundos: int | None = None
+    # "fade": fim_segundos e' o ponto de passagem e a voz seguinte pode entrar sobre o final que esta sumindo.
+    tipo_final: str | None = None
     # Duracao real do video inteiro (YouTube), None quando a API nao devolveu --
     # ver MusicaEncontrada.duracao_segundos em app.live.music. Nao confundir com
     # fim_segundos: duracao_segundos e' o video inteiro, fim_segundos e' onde corta.
@@ -448,6 +450,7 @@ class MusicaFundoResponse(BaseModel):
     titulo: str
     inicio_segundos: int = 0
     fim_segundos: int | None = None
+    tipo_final: str | None = None
     duracao_segundos: int | None = None
 
 
@@ -2477,8 +2480,8 @@ def _resposta_pronta(decisao: DecisaoBloco, programa: Programa, cfg: ConfigRelog
 
 def _item_musica(m: MusicaEncontrada) -> MusicaBlocoItem:
     return MusicaBlocoItem(video_id=m.video_id, titulo=m.titulo, canal=m.canal, inicio_segundos=m.inicio_segundos,
-                           fim_segundos=m.fim_segundos, duracao_segundos=m.duracao_segundos,
-                           inicio_vocal_segundos=m.inicio_vocal_segundos)
+                           fim_segundos=m.fim_segundos, tipo_final=m.tipo_final,
+                           duracao_segundos=m.duracao_segundos, inicio_vocal_segundos=m.inicio_vocal_segundos)
 
 
 def _resposta_so_musica(decisao: DecisaoBloco, musica: MusicaEncontrada, programa: Programa,
@@ -3263,6 +3266,7 @@ def buscar_musica_substituta(
         canal=musica.canal,
         inicio_segundos=musica.inicio_segundos,
         fim_segundos=musica.fim_segundos,
+        tipo_final=musica.tipo_final,
         duracao_segundos=musica.duracao_segundos,
     )
 

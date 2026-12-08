@@ -9,7 +9,7 @@ import httpx
 
 from app.config.redis_client import redis_sessao as redis_client  # estado de sessão e cache: falha aberta (F3)
 from app.config.settings import settings
-from app.live.audio_analysis import obter_fim_seguro, obter_inicio_seguro, obter_inicio_vocal
+from app.live.audio_analysis import obter_fim_seguro, obter_inicio_seguro, obter_inicio_vocal, obter_tipo_final
 from app.util.texto import sem_acento as _sem_acento
 
 logger = logging.getLogger("radialista.music")
@@ -100,6 +100,9 @@ class MusicaEncontrada:
     # Segundo em que cortar antes do fim do video (silencio longo ou fala apos a
     # musica -- ver app/live/audio_analysis.py). None = toca ate o fim do video.
     fim_segundos: int | None = None
+    # "fade" = fim_segundos e' o ponto de passagem (o final ainda esta soando e pode ficar sob a voz); "seco"/"coda"
+    # = toca ate o fim; None = nao medido.
+    tipo_final: str | None = None
     # Segundo (do video) em que o vocal entra, medido pela 1a palavra cantada (ver
     # app/live/audio_analysis.py::obter_inicio_vocal). None = desconhecido/sem vocal -- o locutor fala
     # ANTES da musica. Com valor, a introducao instrumental (inicio_vocal - inicio) pode receber uma
@@ -498,6 +501,7 @@ def _buscar_metadados_musica(video_id: str) -> dict:
 def _preencher_extras(resultado: MusicaEncontrada, duracoes: dict[str, int]) -> MusicaEncontrada:
     resultado.duracao_segundos = duracoes.get(resultado.video_id)
     resultado.fim_segundos = obter_fim_seguro(resultado.video_id, duracoes.get(resultado.video_id))
+    resultado.tipo_final = obter_tipo_final(resultado.video_id, duracoes.get(resultado.video_id))
     # max() com o que ja veio da escolha (ex.: SEGUNDOS_PULAR_AO_VIVO) -- a deteccao por
     # silencio e' so' mais um sinal de onde cortar, nunca reduz um corte que a gente ja
     # sabia ser necessario (video "ao vivo" sem pausa detectavel, so' banter continuo).

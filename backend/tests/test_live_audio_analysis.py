@@ -178,7 +178,7 @@ def test_analisar_faixa_inteira(monkeypatch):
     monkeypatch.setattr(aa, "_url_audio_direta", lambda v: "https://audio/x")
     monkeypatch.setattr(aa, "_decodificar", lambda url, inicio=0.0, dur=None: sinal)
     cortes = aa._analisar("v", int(len(sinal) / SR))
-    assert cortes == aa.Cortes(inicio=11, fim=192)
+    assert cortes == aa.Cortes(inicio=11, fim=192, tipo_final="seco")
 
 
 def test_analisar_faixa_muda_nao_corta(monkeypatch):
@@ -472,3 +472,55 @@ def test_ytdlp_erro_comum_nao_abre_disjuntor(monkeypatch):
     for i in range(5):
         assert aa._url_audio_direta(f"v{i}") is None
     assert not aa._extracao_bloqueada()
+
+
+# --- ponto de passagem e tipo de final -------------------------------------------------------------
+
+def _fade_linear(segundos: float, nivel: float = 0.1) -> np.ndarray:
+    n = int(segundos * SR)
+    return (np.random.default_rng(2).standard_normal(n) * np.linspace(nivel, 0.0, n)).astype(np.float32)
+
+
+def _analise(monkeypatch, *trechos: np.ndarray) -> aa.Cortes:
+    sinal = np.concatenate(trechos)
+    monkeypatch.setattr(aa, "_url_audio_direta", lambda v: "https://audio/x")
+    monkeypatch.setattr(aa, "_decodificar", lambda *a, **k: sinal)
+    return aa._analisar("v", int(len(sinal) / SR))
+
+
+@pytest.mark.parametrize("fade_s, esperado_antes_do_fim", [(20, 7), (30, 10), (60, 20)])
+def test_fade_out_sai_no_ponto_de_passagem(monkeypatch, fade_s, esperado_antes_do_fim):
+    cortes = _analise(monkeypatch, _musica(200.0 - fade_s), _fade_linear(fade_s))
+    assert cortes.tipo_final == "fade"
+    assert 200 - cortes.fim == pytest.approx(esperado_antes_do_fim, abs=2)
+
+
+def test_final_seco_toca_ate_o_fim(monkeypatch):
+    cortes = _analise(monkeypatch, _musica(200.0))
+    assert (cortes.fim, cortes.tipo_final) == (None, "seco")
+
+
+def test_coda_baixa_e_estavel_nao_e_cortada(monkeypatch):
+    cortes = _analise(monkeypatch, _musica(180.0), _musica(30.0, nivel=0.025))  # 12 dB abaixo
+    assert (cortes.fim, cortes.tipo_final) == (None, "coda")
+
+
+def test_coda_estavel_seguida_de_fade_curto_continua_coda(monkeypatch):
+    cortes = _analise(monkeypatch, _musica(180.0), _musica(30.0, nivel=0.025), _fade_linear(5.0, 0.025))
+    assert (cortes.fim, cortes.tipo_final) == (None, "coda")
+
+
+def test_nunca_sai_antes_de_dois_minutos_tocados(monkeypatch):
+    cortes = _analise(monkeypatch, _musica(90.0), _fade_linear(30.0))
+    assert cortes.fim is None
+
+
+def test_cortes_guarda_e_le_o_tipo_do_final_no_cache(monkeypatch):
+    guardado = {}
+    monkeypatch.setattr(aa.redis_client, "get", lambda chave: guardado.get(chave))
+    monkeypatch.setattr(aa.redis_client, "set", lambda chave, valor, ex=None: guardado.__setitem__(chave, valor))
+    monkeypatch.setattr(aa, "_analisar", lambda *a: aa.Cortes(inicio=0, fim=180, tipo_final="fade"))
+    assert aa.obter_cortes("v", 200).tipo_final == "fade"
+    assert aa.obter_tipo_final("v", 200) == "fade"
+    guardado["cache:musica_cortes:antigo"] = '{"inicio": 0, "fim": 190}'
+    assert aa.obter_tipo_final("antigo", 200) is None

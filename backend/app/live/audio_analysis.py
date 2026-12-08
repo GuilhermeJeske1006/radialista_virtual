@@ -66,6 +66,17 @@ _SUAVIZACAO_QUADROS = 10  # 0,5 s: uma batida isolada não conta como "trecho fo
 # corte a menos que isso do fim do vídeo não compensa.
 _GANHO_MIN_FIM_S = 2.0
 
+# --- ponto de passagem --------------------------------------------------------------------------------
+# Onde a rádio sai de um fade-out: último instante em que o volume (média de 1 s) fica a até _PASSAGEM_REL_DB do
+# nível típico da faixa, mais 1 s. Só vale quando o volume continua caindo depois dali; coda baixa e estável e final
+# seco tocam até o fim (docs/analises/2026-12-08-flashback-plano-unico.md, seção 3).
+_PASSAGEM_REL_DB = 9
+_PASSAGEM_MARGEM_S = 1.0
+_PASSAGEM_JANELA_S = 1.0
+_CAUDA_MIN_FADE_S = 3.0  # menos que isso depois do ponto: final seco
+_QUEDA_MIN_DB = 2.0  # cada terço da cauda precisa ser mais baixo que o anterior
+_MIN_TOCADO_S = 120
+
 # --- janelas de decodificação -----------------------------------------------------------------------
 # até isso decodifica a faixa inteira (referência de volume mais confiável); acima (mix de horas da música de
 # fundo) só cabeça e final.
@@ -89,6 +100,8 @@ _STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 class Cortes:
     inicio: int = 0
     fim: int | None = None
+    # "fade" (o fim é o ponto de passagem), "seco", "coda" ou None (não medido).
+    tipo_final: str | None = None
 
 
 # ====================================================================================================
@@ -171,6 +184,45 @@ def detectar_fim(db: np.ndarray, deslocamento_s: float, ref: float, duracao_tota
 
     validos = [c for c in candidatos if _CORTE_MINIMO_SEGUNDOS <= c <= duracao_total - _GANHO_MIN_FIM_S]
     return round(min(validos)) if validos else None
+
+
+def _media_movel_db(db: np.ndarray, quadros: int) -> np.ndarray:
+    """Volume médio (em potência) de cada janela de `quadros`; o índice é o começo da janela."""
+    if len(db) < quadros:
+        return np.empty(0)
+    acumulada = np.concatenate(([0.0], np.cumsum(10.0 ** (db / 10.0))))
+    return 10.0 * np.log10((acumulada[quadros:] - acumulada[:-quadros]) / quadros)
+
+
+def nivel_tipico_db(db: np.ndarray, ref: float, passo_s: float = _PASSO_S) -> float:
+    """Mediana do volume em janelas de 1 s, sem os trechos de silêncio."""
+    niveis = _media_movel_db(db, int(_PASSAGEM_JANELA_S / passo_s))
+    audiveis = niveis[niveis >= limiar_silencio_db(ref)]
+    return float(np.median(audiveis)) if len(audiveis) else ref
+
+
+def detectar_passagem(db: np.ndarray, deslocamento_s: float, ref: float, tipico: float, inicio: int,
+                      duracao_total: float, passo_s: float = _PASSO_S) -> tuple[int | None, str | None]:
+    """(ponto de passagem, tipo do final). `db` é o trecho final da faixa, começando em `deslocamento_s`.
+    O ponto só existe em "fade", depois de _MIN_TOCADO_S de música tocada e com ganho real sobre o fim."""
+    quadros = int(_PASSAGEM_JANELA_S / passo_s)
+    niveis = _media_movel_db(db, quadros)
+    fortes = np.flatnonzero(niveis >= tipico - _PASSAGEM_REL_DB)
+    audiveis = np.flatnonzero(db >= limiar_silencio_db(ref))
+    if not len(fortes) or not len(audiveis):
+        return None, None
+    ultimo = int(fortes[-1]) + quadros // 2
+    ultimo_audivel = int(audiveis[-1]) + 1
+    if (ultimo_audivel - ultimo) * passo_s < _CAUDA_MIN_FADE_S:
+        return None, "seco"
+    cauda = niveis[ultimo:max(ultimo + 3, ultimo_audivel - quadros)]
+    primeiro, meio, fim = (float(np.mean(terco)) for terco in np.array_split(cauda, 3))
+    if meio > primeiro - _QUEDA_MIN_DB or fim > meio - _QUEDA_MIN_DB:
+        return None, "coda"
+    ponto = round(deslocamento_s + ultimo * passo_s + _PASSAGEM_MARGEM_S)
+    if ponto - inicio < _MIN_TOCADO_S or ponto > duracao_total - _GANHO_MIN_FIM_S:
+        return None, None
+    return ponto, "fade"
 
 
 # ====================================================================================================
@@ -295,7 +347,15 @@ def _analisar(video_id: str, duracao_total: int) -> Cortes | None:
     fim = detectar_fim(db_final, deslocamento_final, ref, duracao_total)
     if fim is not None and fim <= inicio + _CORTE_MINIMO_SEGUNDOS:
         fim = None
-    return Cortes(inicio=inicio, fim=fim)
+    tipo = None
+    if duracao_total <= _DURACAO_MAX_INTEIRA_S:
+        ponto, tipo = detectar_passagem(db_final, deslocamento_final, ref, nivel_tipico_db(db_referencia, ref),
+                                        inicio, duracao_total)
+        if ponto is not None and (fim is None or ponto <= fim):
+            fim = ponto
+        elif tipo == "fade":
+            tipo = None  # o corte que vale é o de silêncio, antes do ponto: não há cauda para falar por cima
+    return Cortes(inicio=inicio, fim=fim, tipo_final=tipo)
 
 
 def obter_cortes(video_id: str, duracao_total: int | None, *, somente_cache: bool = False) -> Cortes:
@@ -310,7 +370,7 @@ def obter_cortes(video_id: str, duracao_total: int | None, *, somente_cache: boo
         if em_cache == _FALHA:
             return Cortes()
         dados = json.loads(em_cache)
-        return Cortes(inicio=int(dados["inicio"]), fim=dados["fim"])
+        return Cortes(inicio=int(dados["inicio"]), fim=dados["fim"], tipo_final=dados.get("tipo"))
     if somente_cache:
         return Cortes()
 
@@ -318,7 +378,8 @@ def obter_cortes(video_id: str, duracao_total: int | None, *, somente_cache: boo
     if cortes is None:
         redis_client.set(chave, _FALHA, ex=_CACHE_TTL_FALHA_SEGUNDOS)
         return Cortes()
-    redis_client.set(chave, json.dumps({"inicio": cortes.inicio, "fim": cortes.fim}), ex=_CACHE_TTL_SEGUNDOS)
+    redis_client.set(chave, json.dumps({"inicio": cortes.inicio, "fim": cortes.fim, "tipo": cortes.tipo_final}),
+                     ex=_CACHE_TTL_SEGUNDOS)
     return cortes
 
 
@@ -330,6 +391,11 @@ def obter_inicio_seguro(video_id: str, duracao_total: int | None) -> int:
 def obter_fim_seguro(video_id: str, duracao_total: int | None) -> int | None:
     """Segundo em que cortar a música antes de silêncio/fala/cauda longa no final (None = toca até o fim)."""
     return obter_cortes(video_id, duracao_total).fim
+
+
+def obter_tipo_final(video_id: str, duracao_total: int | None) -> str | None:
+    """Tipo do final já medido (só cache: quem chama acabou de pedir o corte)."""
+    return obter_cortes(video_id, duracao_total, somente_cache=True).tipo_final
 
 
 # ====================================================================================================

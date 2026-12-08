@@ -180,6 +180,8 @@ async def criar_tabelas():
     aplicar_reproducao(engine)
     from app.db.migrations.fontes_esportivas_20261111 import aplicar as aplicar_fontes_esportivas
     aplicar_fontes_esportivas(engine)
+    from app.db.migrations.ficha_musica_20261208 import aplicar as aplicar_ficha_musica
+    aplicar_ficha_musica(engine)
     garantir_colunas_radio_config()
     garantir_colunas_account()
     garantir_colunas_programa()
