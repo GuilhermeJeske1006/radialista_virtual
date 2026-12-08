@@ -170,7 +170,6 @@ async def criar_voz_clonada(
 
 
 class ConfiguracaoVozRequest(BaseModel):
-    modelo: Literal["eleven_v4", "eleven_v4_turbo", "eleven_v3", "eleven_multilingual_v2", "eleven_flash_v2_5"] | None = None
     perfil: Literal["atual", "natural"] = "atual"
     formato: Literal["mp3_44100_128", "mp3_44100_192"] = "mp3_44100_128"
     pronuncias: dict[str, str] = Field(default_factory=dict, max_length=30)
@@ -217,6 +216,7 @@ def salvar_configuracao_voz(voz_id: str, dados: ConfiguracaoVozRequest, account:
     if config is None:
         config = ConfiguracaoVoz(account_id=account.id, voz_id=efetiva)
         db.add(config)
+    config.modelo = None
     for chave, valor in dados.model_dump().items():
         setattr(config, chave, valor)
     db.commit()

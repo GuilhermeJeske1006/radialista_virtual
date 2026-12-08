@@ -63,7 +63,7 @@ export default function LocutorOnboardingPage() {
     try {
       const resultado = await apiFetch<ConfiguracaoIA>("/config/radialistas/gerar-ia", {
         method: "POST",
-        body: JSON.stringify({ descricao: descricao.trim(), combinacao_id: combinacao?.id ?? null }),
+        body: JSON.stringify({ descricao: descricao.trim() }),
       });
       setRadialistaAtualId(resultado.radialista.id);
       setCriado(resultado);
@@ -155,7 +155,7 @@ export default function LocutorOnboardingPage() {
             </div>
             {criado.combinacao && (
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-fg/65">Combinação</dt>
+                <dt className="text-xs font-medium uppercase tracking-wide text-fg/65">Plano de locução</dt>
                 <dd className="text-sm text-fg">
                   {criado.combinacao.nome} · Texto {nomeModelo(criado.combinacao.modelo_texto)} · Voz{" "}
                   {nomeModelo(criado.combinacao.modelo_voz)}
@@ -235,7 +235,7 @@ export default function LocutorOnboardingPage() {
             className="w-full rounded-xl border border-border-strong bg-bg px-3 py-2.5 text-sm text-fg placeholder:text-fg/65 focus:outline-none focus:ring-2 focus:ring-acento-claro/40 disabled:opacity-60 mb-3"
           />
           <div className="mb-3">
-            <CombinacaoSelect value={combinacao?.id ?? null} onChange={setCombinacao} disabled={gerando} compacto />
+            <CombinacaoSelect value={combinacao?.id ?? null} onChange={setCombinacao} disabled={gerando} />
           </div>
           {combinacao && (
             <p role="status" className="rounded-lg bg-fg/5 px-3 py-2 text-xs text-fg/80 mb-3">

@@ -4,6 +4,7 @@ A estrutura roda em loop no ao vivo (ver _tipo_proximo_bloco em app.live.router)
 vizinhanca de um bloco e' ciclica: o primeiro item encosta no ultimo.
 """
 import re
+from typing import Literal
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -92,6 +93,56 @@ def inserir_vinhetas_na_estrutura(programa: Programa, vinhetas: list[BibliotecaA
     programa.estrutura_blocos = estrutura
     flag_modified(programa, "estrutura_blocos")
     return estrutura
+
+
+ModoInsercao = Literal["intercalar", "fim", "inicio"]
+
+
+def inserir_blocos_na_estrutura(
+    programa: Programa,
+    blocos: list[str],
+    modo: ModoInsercao = "intercalar",
+    evitar_duplicados: bool = True,
+) -> tuple[list[str], list[str], list[str]]:
+    """Insere blocos de vinheta/patrocinador na estrutura existente do programa.
+
+    Devolve (estrutura_final, adicionados, ignorados). Quando o programa ainda nao tem
+    estrutura personalizada, materializa o roteiro padrao do formato antes de inserir para
+    nao perder os blocos de musica/fala.
+    """
+    estrutura = [b for b in (programa.estrutura_blocos or []) if b.strip()] or roteiro_base(programa)
+
+    existentes = set(estrutura)
+    a_adicionar: list[str] = []
+    ignorados: list[str] = []
+    for bloco in blocos:
+        limpo = bloco.strip()
+        if not limpo:
+            continue
+        if evitar_duplicados and (limpo in existentes or limpo in a_adicionar):
+            ignorados.append(limpo)
+            continue
+        a_adicionar.append(limpo)
+
+    if not a_adicionar:
+        return estrutura, [], ignorados
+
+    if modo == "fim":
+        estrutura.extend(a_adicionar)
+    elif modo == "inicio":
+        estrutura = [*a_adicionar, *estrutura]
+    else:
+        for posicao_relativa, bloco in enumerate(a_adicionar):
+            # Alvo proporcional ao longo do roteiro, evitando empurrar antes da abertura no indice 0.
+            alvo = round(((posicao_relativa + 1) * len(estrutura)) / (len(a_adicionar) + 1))
+            alvo = max(1, min(alvo, len(estrutura)))
+            candidatos = sorted(range(1, len(estrutura) + 1), key=lambda idx: (abs(idx - alvo), idx))
+            indice = next((idx for idx in candidatos if _cabe_em(estrutura, idx)), alvo)
+            estrutura.insert(indice, bloco)
+
+    programa.estrutura_blocos = estrutura
+    flag_modified(programa, "estrutura_blocos")
+    return estrutura, a_adicionar, ignorados
 
 
 def remover_vinhetas_das_estruturas(db: Session, account_id: int, vinheta_ids: list[int]) -> None:

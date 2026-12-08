@@ -128,19 +128,8 @@ class FalaGerada:
     violacoes_pre: list = dataclasses.field(default_factory=list)
 
 
-def modelo_da_fala(categoria: str) -> str | None:
-    """Modelo mais barato para falas curtas, quando configurado (LLM_MODEL_FALAS_CURTAS); None = o padrão."""
-    if settings.llm_model_falas_curtas and categoria in settings.llm_categorias_falas_curtas:
-        return settings.llm_model_falas_curtas
-    return None
-
-
-def _gerar_falas_bloco(ctx, mensagem: str, system: str, portas: PortasEmissao, *,
-                       permitir_modelo_economico: bool = True) -> tuple[list[FalaItem], str]:
+def _gerar_falas_bloco(ctx, mensagem: str, system: str, portas: PortasEmissao) -> tuple[list[FalaItem], str]:
     if not ctx.multi_voz:
-        modelo = modelo_da_fala(ctx.categoria) if permitir_modelo_economico else None
-        if modelo:
-            return [], _limpar_fala(portas.gerar_resposta(system, mensagem, model=modelo))
         return [], _limpar_fala(portas.gerar_resposta(system, mensagem))
 
     resposta_llm = portas.gerar_dialogo_multivoz(system, mensagem)
@@ -249,12 +238,8 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
         if motivos.instrucoes_extras:
             logger.info("live_fala_revisada motivo=validacao request_id=%s programa_id=%s tipo=%s violacoes=%s",
                         ctx.request_id, programa.id, tipo, len(motivos.instrucoes_extras))
-        # A economia vale para a primeira tentativa. Se ela falhou em duração, contexto,
-        # repetição ou alguma regra editorial, a única reescrita sobe para o modelo principal;
-        # repetir a mesma chamada econômica preservava justamente o defeito que motivou o retry.
         falas_bloco, fala = _gerar_falas_bloco(
             ctx, prompt.mensagem, prompt_revisao(ctx, prompt, fala, motivos), portas,
-            permitir_modelo_economico=False,
         )
         if limite_palavras is not None and contar_palavras(fala) > limite_palavras:
             logger.warning("live_orcamento_excedido programa_id=%s tipo=%s palavras=%s limite=%s",

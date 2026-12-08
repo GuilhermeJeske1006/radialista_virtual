@@ -13,12 +13,13 @@ VERSAO = "referencia-2026-09"
 
 
 def tarifas(settings):
-    def llm(entrada, saida):
+    def llm(modelo, entrada, saida):
         milhao = {"divisor": "1000000"}
+        leitura = settings.ia_coef_cache_leitura.get(modelo, 0.1)
         return {"entrada": {"preco": str(entrada), **milhao}, "saida": {"preco": str(saida), **milhao},
-                "cache_write": {"preco": str(entrada * 1.25), **milhao}, "cache_read": {"preco": str(entrada * 0.1), **milhao},
+                "cache_write": {"preco": str(entrada * 1.25), **milhao}, "cache_read": {"preco": str(entrada * leitura), **milhao},
                 "buscas": {"preco": "0.01", "divisor": "1"}}
-    itens = [("llm", "anthropic", modelo, llm(*precos)) for modelo, precos in settings.ia_tarifas_llm.items()]
+    itens = [("llm", "anthropic", modelo, llm(modelo, *precos)) for modelo, precos in settings.ia_tarifas_llm.items()]
     itens += [("tts", "elevenlabs", modelo, {"caracteres": {"preco": str(preco), "divisor": "1000"}})
               for modelo, preco in settings.ia_tarifas_tts.items()]
     itens.append(("stt", "elevenlabs", "scribe_v1", {"segundos": {"preco": str(settings.ia_stt_usd_hora), "divisor": "3600"}}))

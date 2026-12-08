@@ -3,8 +3,15 @@
 import { useState } from "react";
 import Modal from "../Modal";
 import ConfirmDialog from "../ConfirmDialog";
+import AudioDropzone from "../AudioDropzone";
 import { apiFetch, apiFetchForm, apiFetchBlob, ApiError } from "../../lib/api";
-import { BibliotecaAudioItem, agruparPorCategoria, formatarDuracao } from "../../lib/bibliotecaAudio";
+import {
+  BibliotecaAudioItem,
+  agruparPorCategoria,
+  dadosFormVinhetaLote,
+  formatarDuracao,
+  validarArquivosAudio,
+} from "../../lib/bibliotecaAudio";
 import { CategoriaVinheta } from "../../lib/types";
 import { LocufySpin } from "../LocufyLogo";
 
@@ -54,6 +61,32 @@ export default function BibliotecaAudioPanel({
   const [salvando, setSalvando] = useState(false);
   const [paraExcluir, setParaExcluir] = useState<BibliotecaAudioItem | null>(null);
   const [tocandoId, setTocandoId] = useState<number | null>(null);
+  const [arrastandoPainel, setArrastandoPainel] = useState(false);
+  const [enviandoLote, setEnviandoLote] = useState(false);
+
+  async function importarPorArraste(lista: FileList | null) {
+    if (!lista || lista.length === 0) return;
+    const { validos, rejeitados } = validarArquivosAudio(Array.from(lista));
+    if (rejeitados.length > 0 && validos.length === 0) {
+      setErro(`Nenhum arquivo válido: ${rejeitados.map((r) => `${r.arquivo.name} (${r.motivo})`).join(", ")}`);
+      return;
+    }
+    setEnviandoLote(true);
+    setErro(
+      rejeitados.length > 0
+        ? `Ignorados: ${rejeitados.map((r) => `${r.arquivo.name} (${r.motivo})`).join(", ")}`
+        : ""
+    );
+    try {
+      const dados = dadosFormVinhetaLote(validos, { categoria_id: null });
+      await apiFetchForm<BibliotecaAudioItem[]>("/biblioteca-audio", dados, "POST");
+      onRecarregar();
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : "Erro ao importar áudios");
+    } finally {
+      setEnviandoLote(false);
+    }
+  }
 
   function abrirNovo() {
     setErro("");
@@ -139,7 +172,30 @@ export default function BibliotecaAudioPanel({
   }
 
   return (
-    <section className="bg-surface rounded-3xl border border-border-strong shadow-theme-xs p-5">
+    <section
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setArrastandoPainel(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setArrastandoPainel(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+        e.preventDefault();
+        setArrastandoPainel(false);
+        void importarPorArraste(e.dataTransfer.files);
+      }}
+      className={`bg-surface rounded-3xl border shadow-theme-xs p-5 transition-all duration-150 ease-out ${
+        arrastandoPainel
+          ? "border-acento-claro bg-acento/10 ring-2 ring-acento-claro/25"
+          : "border-border-strong"
+      }`}
+    >
       <div className="flex items-center justify-between mb-1">
         <h2 className="font-display text-base font-bold text-fg">Biblioteca</h2>
         <button
@@ -150,7 +206,13 @@ export default function BibliotecaAudioPanel({
           + Áudio
         </button>
       </div>
-      <p className="text-xs text-fg/65 mb-3">Cadastro de vinhetas e efeitos — toque em Cartwall pra disparar.</p>
+      <p className="text-xs text-fg/65 mb-3">
+        {arrastandoPainel
+          ? "Solte os áudios aqui para adicionar à biblioteca."
+          : enviandoLote
+            ? "Enviando áudios para a biblioteca…"
+            : "Arraste vários áudios aqui ou clique em + Áudio — toque em Cartwall pra disparar."}
+      </p>
 
       {erro && <p className="text-xs text-laranja mb-3">{erro}</p>}
 
@@ -286,18 +348,16 @@ export default function BibliotecaAudioPanel({
               <label className={labelClass}>
                 {form.id === null ? "Arquivos de áudio" : "Arquivo de áudio"} (mp3, m4a, wav ou ogg, até 15MB cada)
               </label>
-              <input
-                type="file"
+              <AudioDropzone
+                arquivos={form.arquivos}
+                onChange={(arquivos) => setForm({ ...form, arquivos })}
                 multiple={form.id === null}
-                accept="audio/*,.mp3,.m4a,.wav,.ogg"
-                onChange={(e) => setForm({ ...form, arquivos: Array.from(e.target.files ?? []) })}
-                className={inputClass}
+                hint={
+                  form.id !== null
+                    ? "Deixe em branco para manter o áudio atual."
+                    : "Arraste vários arquivos ou clique para criar uma vinheta para cada um."
+                }
               />
-              <p className="text-xs text-fg/65 mt-1.5">
-                {form.id !== null
-                  ? "Deixe em branco para manter o áudio atual."
-                  : "Obrigatório. Selecione vários arquivos para criar uma vinheta para cada um."}
-              </p>
             </div>
             {form.id !== null && (
               <label className="flex items-center gap-1.5 text-sm text-fg/80">

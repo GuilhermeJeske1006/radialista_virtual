@@ -49,22 +49,15 @@ def test_trilha_musical_animada_nao_vira_relaxante_a_noite():
     assert "late-night" not in prompt and "calm" not in prompt
 
 
-@pytest.mark.parametrize("modelo", ["eleven_v3", "eleven_v4", "eleven_v4_turbo", "eleven_flash_v2_5"])
-def test_vinheta_recebe_direcao_energica_compativel_com_modelo(modelo):
-    _, payload = _preparar_sintese("É música boa na Rádio Cidade!", "vinheta", "energico", False, None, modelo)
-    if modelo == "eleven_flash_v2_5":
-        assert payload["voice_settings"]["speed"] > 1.04
-        assert "[" not in payload["text"]
-    else:
-        assert payload["text"].startswith("[excited]")
-    if modelo.startswith("eleven_v4"):
-        assert set(payload["voice_settings"]) == {"stability", "similarity_boost"}
+def test_vinheta_recebe_direcao_energica_compativel_com_modelo():
+    _, payload = _preparar_sintese("É música boa na Rádio Cidade!", "vinheta", "energico", False, None, "eleven_v4")
+    assert payload["text"].startswith("[excited]")
+    assert set(payload["voice_settings"]) == {"stability", "similarity_boost"}
 
 
 @pytest.mark.parametrize("perfil", ["atual", "natural"])
-@pytest.mark.parametrize("modelo", ["eleven_v4", "eleven_v4_turbo"])
-def test_v4_nao_depende_de_controles_ignorados(modelo, perfil):
-    _, payload = _preparar_sintese("Começa agora!", "abertura", "energico", False, None, modelo, perfil)
+def test_v4_nao_depende_de_controles_ignorados(perfil):
+    _, payload = _preparar_sintese("Começa agora!", "abertura", "energico", False, None, "eleven_v4", perfil)
     assert set(payload["voice_settings"]) == {"stability", "similarity_boost"}
     if perfil == "natural":
         assert payload["text"] == "Começa agora!"

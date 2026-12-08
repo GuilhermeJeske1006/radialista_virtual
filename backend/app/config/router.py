@@ -32,12 +32,14 @@ from app.live.persona import Persona, persona_ou_none
 from app.live.relogio import PRESETS_INFO, RelogioHora, TotaisRelogio, mensagens_de_erro, totais
 from app.models.account import Account
 from app.models.assunto_programa import AssuntoPrograma
+from app.models.biblioteca_audio import BibliotecaAudioItem
 from app.models.fila_ao_vivo import FilaAoVivo
 from app.models.fonte_noticia import FonteNoticia
 from app.models.geracao_ia import GeracaoIA
 from app.models.interaction_log import InteractionLog
 from app.models.musica_historico import MusicaHistorico
 from app.models.noticia_historico import NoticiaHistorico
+from app.models.patrocinador import Patrocinador
 from app.models.programa import Programa
 from app.models.programa_radialista import ProgramaRadialista
 from app.models.promessa_no_ar import PromessaNoAr
@@ -49,6 +51,7 @@ from app.news.seeds_fontes import criar_seeds_fontes
 from app.news.descoberta import DescobertaFontes, PerfilFontes, descobrir_fontes, preencher_fontes_programa
 from app.billing.limites import limite_agentes_efetivo, limite_radialistas_por_programa
 from app.tts.voices import validar_voz_ou_400
+from app.vinhetas.estrutura import ModoInsercao, inserir_blocos_na_estrutura
 from app.vinhetas.servico import criar_vinhetas_com_seguranca, excluir_dados_do_programa
 
 logger = logging.getLogger("radialista.config")
@@ -291,9 +294,6 @@ class RadialistaProgramaResponse(BaseModel):
 
 class GerarConfiguracaoIARequest(BaseModel):
     descricao: str = ""
-    # Combinação texto + voz (GET /billing/combinacoes). Gera o locutor com o modelo de texto
-    # dela e grava a escolha no programa; ausente mantém os modelos padrão do sistema.
-    combinacao_id: str | None = None
 
 
 class ConfiguracaoIAResponse(BaseModel):
@@ -429,8 +429,6 @@ def _buscar_radialista(db: Session, account: Account, radialista_id: int) -> Rad
     radialista = db.query(RadioConfig).filter_by(id=radialista_id, account_id=account.id).first()
     if radialista is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Radialista nao encontrado")
-    from app.billing.contexto_ia import selecionar_radialista
-    selecionar_radialista(radialista)
     return radialista
 
 
@@ -748,14 +746,9 @@ def criar_radialista(
     return radialista
 
 
-def _usar_combinacao(db: Session, combinacao_id: str | None) -> dict | None:
-    """Valida a combinação escolhida e aplica os modelos dela às gerações desta request."""
-    if not combinacao_id:
-        return None
-    from app.billing.combinacoes import aplicar_no_contexto, obter
-    combinacao = obter(db, combinacao_id)
-    aplicar_no_contexto(combinacao)
-    return combinacao
+def _plano_atual(db: Session) -> dict | None:
+    from app.billing.combinacoes import plano_ativo
+    return plano_ativo(db)
 
 
 def _custo_geracao(db: Session, account: Account) -> float | None:
@@ -798,7 +791,7 @@ def gerar_radialista_ia(
     if not tem_placeholder:
         _validar_limite_agentes(db, account)
     _validar_limite_geracao_ia(account)
-    combinacao = _usar_combinacao(db, dados.combinacao_id)
+    combinacao = _plano_atual(db)
 
     # roster inclui o proprio placeholder quando ele existe, mas _linha_roster_existente (no
     # gerador) ja descarta entradas sem personalidade e sem programas, entao ele nao polui o
@@ -899,9 +892,6 @@ def _commitar_radialista_gerado(
     db.commit()
     db.refresh(radialista)
     db.refresh(programa)
-    if combinacao is not None:
-        from app.billing.combinacoes import salvar_escolha
-        salvar_escolha(db, account.id, combinacao, programa_id=programa.id, radialista_id=radialista.id)
     # Placeholder reaproveitado teve o programa sobrescrito -- vinhetas antigas (se houver) ficaram
     # com nome/texto do programa anterior, entao regera.
     criar_vinhetas_com_seguranca(
@@ -938,7 +928,7 @@ def gerar_radialista_ia_preview(
         )
 
     _validar_limite_geracao_ia(account)
-    combinacao = _usar_combinacao(db, dados.combinacao_id)
+    combinacao = _plano_atual(db)
     roster_existente = _montar_roster_existente(db, account)
 
     try:
@@ -998,7 +988,6 @@ class ConfiguracaoIACommitRequest(BaseModel):
     # Id devolvido pelo preview (ver ConfiguracaoIAPreviewResponse.geracao_id) -- opcional, fecha
     # o loop de aprendizado (Fase 10) marcando a geracao como aceita com o payload final.
     geracao_id: int | None = None
-    combinacao_id: str | None = None
 
 
 @router.post(
@@ -1016,7 +1005,7 @@ def commitar_radialista_ia(
     /radialistas/gerar-ia/preview (ver Fase 2 do plano de melhoria) -- sem chamar o LLM de novo,
     so aplica a mesma logica de reaproveitamento de placeholder e limite de agentes do endpoint
     atomico gerar_radialista_ia."""
-    combinacao = _usar_combinacao(db, dados.combinacao_id)
+    combinacao = _plano_atual(db)
     resultado = _commitar_radialista_gerado(
         db, account, dados.radialista, dados.programa, background_tasks, combinacao=combinacao
     )
@@ -1044,7 +1033,6 @@ class RefinarConfiguracaoIARequest(BaseModel):
     instrucao: str = ""
     radialista: RadialistaRequest
     programa: ProgramaRequest
-    combinacao_id: str | None = None
 
 
 @router.post("/radialistas/gerar-ia/refinar", response_model=ConfiguracaoIAPreviewResponse)
@@ -1057,7 +1045,7 @@ def refinar_radialista_ia_preview(
     que "gerar tudo de novo": troca so' a persona, so' o programa, ou aplica um ajuste em texto
     livre sobre o que ja esta na tela. Nada e' gravado aqui (mesma garantia do preview)."""
     _validar_limite_geracao_ia(account)
-    combinacao = _usar_combinacao(db, dados.combinacao_id)
+    combinacao = _plano_atual(db)
     roster_existente = _montar_roster_existente(db, account)
 
     try:
@@ -1225,6 +1213,113 @@ def listar_programas_da_conta(account: Account = Depends(get_current_account), d
         .order_by(Programa.horario_inicio.asc(), Programa.id.asc())
         .all()
     )
+
+
+class InserirBlocosProgramasRequest(BaseModel):
+    programa_ids: list[int] = Field(min_length=1)
+    blocos: list[str] = Field(min_length=1)
+    modo: ModoInsercao = "intercalar"
+    evitar_duplicados: bool = True
+
+
+class InserirBlocosProgramaResultado(BaseModel):
+    programa_id: int
+    nome: str
+    adicionados: list[str]
+    ignorados: list[str]
+    estrutura_blocos: list[str]
+
+
+def _validar_blocos_insercao(db: Session, account: Account, blocos: list[str]) -> list[str]:
+    vinheta_ids: set[int] = set()
+    patrocinador_ids: set[int] = set()
+    limpos: list[str] = []
+
+    for bloco in blocos:
+        valor = bloco.strip()
+        if valor.startswith("vinheta:") and valor[8:].isdigit():
+            vinheta_ids.add(int(valor[8:]))
+            limpos.append(valor)
+        elif valor.startswith("patrocinador:") and valor[13:].isdigit():
+            patrocinador_ids.add(int(valor[13:]))
+            limpos.append(valor)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Bloco invalido para insercao em lote: {bloco}",
+            )
+
+    if vinheta_ids:
+        encontrados = {
+            row[0]
+            for row in db.query(BibliotecaAudioItem.id)
+            .filter(BibliotecaAudioItem.account_id == account.id, BibliotecaAudioItem.id.in_(vinheta_ids))
+            .all()
+        }
+        if encontrados != vinheta_ids:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item da biblioteca nao encontrado")
+
+    if patrocinador_ids:
+        encontrados = {
+            row[0]
+            for row in db.query(Patrocinador.id)
+            .filter(Patrocinador.account_id == account.id, Patrocinador.id.in_(patrocinador_ids))
+            .all()
+        }
+        if encontrados != patrocinador_ids:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patrocinador nao encontrado")
+
+    return limpos
+
+
+@router.post("/programas/inserir-blocos", response_model=list[InserirBlocosProgramaResultado])
+def inserir_blocos_em_programas(
+    dados: InserirBlocosProgramasRequest,
+    account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Insere vinhetas e/ou propagandas em um ou mais programas existentes da conta."""
+    blocos_validos = _validar_blocos_insercao(db, account, dados.blocos)
+    ids_unicos = list(dict.fromkeys(dados.programa_ids))
+
+    programas = (
+        db.query(Programa)
+        .join(RadioConfig, Programa.radio_config_id == RadioConfig.id)
+        .filter(RadioConfig.account_id == account.id, Programa.id.in_(ids_unicos))
+        .all()
+    )
+    por_id = {p.id: p for p in programas}
+    if len(por_id) != len(ids_unicos):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Programa nao encontrado")
+
+    resultados: list[InserirBlocosProgramaResultado] = []
+    for programa_id in ids_unicos:
+        programa = por_id[programa_id]
+        estrutura, adicionados, ignorados = inserir_blocos_na_estrutura(
+            programa,
+            blocos_validos,
+            modo=dados.modo,
+            evitar_duplicados=dados.evitar_duplicados,
+        )
+        resultados.append(
+            InserirBlocosProgramaResultado(
+                programa_id=programa.id,
+                nome=programa.nome,
+                adicionados=adicionados,
+                ignorados=ignorados,
+                estrutura_blocos=estrutura,
+            )
+        )
+
+    db.commit()
+    logger.info(
+        "Blocos inseridos em lote nos programas: programas=%s blocos=%s modo=%s account_id=%s",
+        ids_unicos,
+        blocos_validos,
+        dados.modo,
+        account.id,
+    )
+    return resultados
 
 
 @router.get("/radialistas/{radialista_id}/programas", response_model=list[ProgramaResponse])

@@ -42,13 +42,13 @@ TARIFA_CLASSIFICACAO = {
     'moeda': 'USD', 'cambio': '5.5', 'acrescimo': '100', 'descricao': 'Classificação', 'limitacoes': '-',
     'contrato_e_qualidade_confirmados': True,
 }
-TARIFA_TEXTO = {**TARIFA_CLASSIFICACAO, 'modelo': 'claude-opus-5', 'unidades': {
-    'entrada': {'preco': '5', 'divisor': '1000000'}, 'saida': {'preco': '25', 'divisor': '1000000'},
-    'cache_write': {'preco': '6.25', 'divisor': '1000000'}, 'cache_read': {'preco': '0.5', 'divisor': '1000000'},
+TARIFA_TEXTO = {**TARIFA_CLASSIFICACAO, 'modelo': 'claude-sonnet-5-5', 'unidades': {
+    'entrada': {'preco': '2', 'divisor': '1000000'}, 'saida': {'preco': '10', 'divisor': '1000000'},
+    'cache_write': {'preco': '2.5', 'divisor': '1000000'}, 'cache_read': {'preco': '0.1', 'divisor': '1000000'},
     'buscas': {'preco': '0.01', 'divisor': '1'},
 }}
 TARIFA_VOZ = {
-    'tipo': 'tts', 'provedor': 'elevenlabs', 'modelo': 'eleven_v3', 'versao': '2026-09',
+    'tipo': 'tts', 'provedor': 'elevenlabs', 'modelo': 'eleven_v4', 'versao': '2026-12',
     'unidades': {'caracteres': {'preco': '0.10', 'divisor': '1000'}},
     'moeda': 'USD', 'cambio': '5.5', 'acrescimo': '100', 'descricao': 'Voz', 'limitacoes': '-',
     'contrato_e_qualidade_confirmados': True,
@@ -67,8 +67,6 @@ def e2e(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, 'ia_medicao_habilitada', True)
     monkeypatch.setattr(settings, 'ia_orcamento_bloquear', True)
     monkeypatch.setattr(settings, 'elevenlabs_api_key', 'eleven-teste')
-    # O fluxo publica a tarifa do v3 (TARIFA_VOZ); o padrão do servidor precisa ter tarifa publicada.
-    monkeypatch.setattr(settings, 'elevenlabs_model', 'eleven_v3')
     stripe = MagicMock()
     monkeypatch.setattr('app.billing.router.cliente', lambda: stripe)
 
@@ -116,18 +114,6 @@ def resposta_llm(texto, entrada, saida):
         id='msg_llm', stop_reason='end_turn', content=[SimpleNamespace(type='text', text=texto)],
         usage=SimpleNamespace(input_tokens=entrada, output_tokens=saida, cache_creation_input_tokens=0,
                               cache_read_input_tokens=0, server_tool_use=None))
-
-
-# Antes do plano único (01/12/2026) todas estas combinações eram oferecidas; as definições seguem válidas (leitura de
-# escolhas antigas), então os testes de catálogo delas as habilitam explicitamente.
-COMBINACOES_LEGADAS = ['premium_v4', 'premium', 'equilibrada_v4', 'equilibrada', 'voz_premium_v4', 'voz_premium',
-                       'texto_premium', 'premium_v4_turbo', 'agil', 'equilibrada_v4_turbo', 'essencial',
-                       'voz_premium_v4_turbo']
-
-
-@pytest.fixture(autouse=True)
-def _combinacoes_legadas(monkeypatch):
-    monkeypatch.setattr(settings, 'ia_combinacoes', COMBINACOES_LEGADAS)
 
 
 def publicar_tarifas(ctx):
@@ -257,7 +243,7 @@ def test_ciclo_completo_adesao_uso_renovacao_pagamento(e2e, monkeypatch):
     assert {u.funcionalidade for u in (classificacao, locucao)} == {'locucao'}
     assert (classificacao.tipo, classificacao.modelo, classificacao.estado) == ('llm', 'claude-haiku-4-5', 'concluido')
     assert classificacao.unidades == {'entrada': '200', 'saida': '5', 'cache_write': '0', 'cache_read': '0', 'buscas': '0'}
-    assert (locucao.tipo, locucao.modelo, locucao.estado) == ('tts', 'eleven_v3', 'concluido')
+    assert (locucao.tipo, locucao.modelo, locucao.estado) == ('tts', 'eleven_v4', 'concluido')
     assert locucao.unidades == {'caracteres': str(caracteres)}
     custo_c, preco_c = preco(TARIFA_CLASSIFICACAO, {'entrada': 200, 'saida': 5})
     custo_v, preco_v = preco(TARIFA_VOZ, {'caracteres': caracteres})
@@ -291,7 +277,7 @@ def test_ciclo_completo_adesao_uso_renovacao_pagamento(e2e, monkeypatch):
     e2e.stripe.v1.invoices.line_items.list.return_value.auto_paging_iter.return_value = iter([])
     assert evento(e2e, 'invoice.created', renovacao, 'evt_renov_criada').status_code == 200
     itens = {c.args[0]['description'].split(' · ')[1]: c.args[0] for c in e2e.stripe.v1.invoice_items.create.call_args_list}
-    assert itens['eleven_v3']['amount'] == centavos(preco_v)
+    assert itens['eleven_v4']['amount'] == centavos(preco_v)
     assert all(i['invoice'] == 'in_renov' and i['currency'] == 'brl' and i['description'].startswith('locucao')
                for i in itens.values())
     e2e.stripe.v1.invoices.update.assert_called_with('in_renov', {'auto_advance': True})
@@ -402,9 +388,9 @@ def test_fechamento_absorve_operacao_abandonada_em_vez_de_travar_fatura(e2e):
     publicar_tarifas(e2e)
     ativar(e2e, agora - 7200, agora + 86400)
     with e2e.Sessao() as db, db.begin():
-        preso = autorizar(db, e2e.ids.account, 'llm', 'claude-opus-5', {'entrada': 1000, 'saida': 100})
+        preso = autorizar(db, e2e.ids.account, 'llm', 'claude-sonnet-5-5', {'entrada': 1000, 'saida': 100})
         db.get(UsoIA, preso).iniciado_em = datetime.now(timezone.utc) - timedelta(hours=2)
-        recente = autorizar(db, e2e.ids.account, 'llm', 'claude-opus-5', {'entrada': 1000, 'saida': 100})
+        recente = autorizar(db, e2e.ids.account, 'llm', 'claude-sonnet-5-5', {'entrada': 1000, 'saida': 100})
     renovacao = {'id': 'in_renov', 'customer': 'cus_e2e', 'status': 'draft', 'billing_reason': 'subscription_cycle',
                  'parent': {'subscription_details': {'subscription': 'sub_e2e'}},
                  'period_start': agora - 7200, 'period_end': agora + 60, 'total': 0}
@@ -507,34 +493,47 @@ def test_cancelamento_fatura_so_consumo_restante_sem_mensalidade_futura(e2e, mon
 
 def test_admin_lista_modelos_em_uso_sem_tarifa(e2e, monkeypatch):
     monkeypatch.setattr(settings, 'vinheta_trilha_ia_habilitada', True)
-    # Independe do .env: o teste publica a tarifa do Opus, não a do modelo padrão do plano (Sonnet 5.5).
-    monkeypatch.setattr(settings, 'llm_model', 'claude-opus-5')
     pendentes = lambda: {(p['tipo'], p['modelo']) for p in  # noqa: E731
                          e2e.client.get('/billing/admin/tarifas/pendentes', headers=e2e.root).json()['pendentes']}
     assert e2e.client.get('/billing/admin/tarifas/pendentes', headers=e2e.user).status_code == 401
-    assert {('llm', settings.llm_model), ('llm', settings.llm_classification_model), ('tts', 'eleven_v3'),
-            ('stt', 'scribe_v1'), ('music', settings.elevenlabs_music_model)} <= pendentes()
+    assert pendentes() == {('llm', 'claude-sonnet-5-5'), ('llm', 'claude-haiku-4-5'), ('tts', 'eleven_v4'),
+                           ('stt', 'scribe_v1'), ('music', settings.elevenlabs_music_model)}
     publicar_tarifas(e2e)
     assert pendentes() == {('stt', 'scribe_v1'), ('music', settings.elevenlabs_music_model)}
 
 
-TARIFA_SONNET = {**TARIFA_TEXTO, 'modelo': 'claude-sonnet-5', 'unidades': {
-    'entrada': {'preco': '2', 'divisor': '1000000'}, 'saida': {'preco': '10', 'divisor': '1000000'},
-    'cache_write': {'preco': '2.5', 'divisor': '1000000'}, 'cache_read': {'preco': '0.2', 'divisor': '1000000'},
-    'buscas': {'preco': '0.01', 'divisor': '1'},
-}}
-TARIFA_FLASH = {**TARIFA_VOZ, 'modelo': 'eleven_flash_v2_5', 'unidades': {'caracteres': {'preco': '0.05', 'divisor': '1000'}}}
+def test_catalogo_modelos_oculta_tarifas_legadas_e_admin_recusa_modelo_removido(e2e):
+    publicar_tarifas(e2e)
+    # Tarifa legada que eventualmente já exista no banco não aparece no catálogo público.
+    with e2e.Sessao() as db, db.begin():
+        db.add(TarifaIA(
+            id='legada-opus', tipo='llm', provedor='anthropic', modelo='claude-opus-5', versao='legada',
+            unidades=TARIFA_TEXTO['unidades'], moeda='USD', cambio='5.5', acrescimo='100',
+            vigente_desde=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        ))
+        db.add(TarifaIA(
+            id='legada-v3', tipo='tts', provedor='elevenlabs', modelo='eleven_v3', versao='legada',
+            unidades=TARIFA_VOZ['unidades'], moeda='USD', cambio='5.5', acrescimo='100',
+            vigente_desde=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        ))
+    catalogo = e2e.client.get('/billing/catalogo-modelos', headers=e2e.user).json()
+    assert {(m['tipo'], m['modelo']) for m in catalogo} == {
+        ('llm', 'claude-sonnet-5-5'), ('llm', 'claude-haiku-4-5'), ('tts', 'eleven_v4'),
+    }
+    # Publicar tarifa de modelo removido é recusado (422).
+    assert e2e.client.post('/billing/admin/tarifas', json={**TARIFA_TEXTO, 'modelo': 'claude-opus-5'},
+                           headers=e2e.root).status_code == 422
+    assert e2e.client.post('/billing/admin/tarifas', json={**TARIFA_VOZ, 'modelo': 'eleven_v3'},
+                           headers=e2e.root).status_code == 422
 
 
-def gerador_configuracao_medido(chamadas):
+def gerador_configuracao_medido():
     """Gera persona via cliente real de LLM (medido); devolve configuração válida fixa."""
-    from app.billing.contexto_ia import atual
     from app.llm.client import gerar_configuracao
     from app.tts.voices import VOZES_DISPONIVEIS
 
     def gerar(descricao, tipo_radio=None, account=None, roster_existente=None):
         gerar_configuracao('Crie o locutor', descricao)
-        chamadas.append(atual.get().modelo_texto)
         return (
             {'nome_locutor': 'Duda', 'personalidade': 'animada', 'voz_id': VOZES_DISPONIVEIS[0]['voz_id'],
              'timezone': 'America/Sao_Paulo'},
@@ -543,194 +542,77 @@ def gerador_configuracao_medido(chamadas):
     return gerar
 
 
-def test_catalogo_de_combinacoes_so_com_tarifas_e_preco_por_hora(e2e, monkeypatch):
-    monkeypatch.setattr(settings, 'ia_combinacoes', ['premium', 'equilibrada', 'agil', 'essencial'])
+def test_plano_unico_so_aparece_com_tarifas_e_calcula_precos(e2e):
     assert e2e.client.get('/billing/combinacoes', headers=e2e.user).json()['combinacoes'] == []
     publicar_tarifas(e2e)
     catalogo = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
-    # Só Premium tem texto (Opus) e voz (v3) publicados; Sonnet/Flash ainda não.
-    assert [c['id'] for c in catalogo['combinacoes']] == ['premium']
-    premium = catalogo['combinacoes'][0]
-    # A recomendada é a Premium v4 (docs/benchmarks/2026-11-23-entrega-voz); sem ela o painel parte da primeira.
-    assert not premium['recomendada'] and (premium['modelo_texto'], premium['modelo_voz']) == ('claude-opus-5', 'eleven_v3')
+    assert [c['id'] for c in catalogo['combinacoes']] == ['locufy']
+    plano = catalogo['combinacoes'][0]
+    assert plano['recomendada'] and (plano['modelo_texto'], plano['modelo_voz']) == ('claude-sonnet-5-5', 'eleven_v4')
     # Perfil de referência (musical com locutor, medido com LLM real): 23 gerações de 9.256/117 tokens, 69 classificações
     # (500/32), 5.087 caracteres de voz por hora.
     esperado = (calcular(TARIFA_TEXTO, {'entrada': 23 * 9256, 'saida': 23 * 117})[1]
                 + calcular(TARIFA_CLASSIFICACAO, {'entrada': 69 * 500, 'saida': 69 * 32})[1]
                 + calcular(TARIFA_VOZ, {'caracteres': 5087})[1])
-    assert premium['preco_hora_brl'] == pytest.approx(esperado / 1_000_000, abs=1e-4)
+    assert plano['preco_hora_brl'] == pytest.approx(esperado / 1_000_000, abs=1e-4)
     assert catalogo['minutos_fala_por_hora'] == 6.5 and 'mensalidade_brl' not in catalogo
-    # Quanto mais fala o tipo de programa tem, mais caro: enxuto < popular < musical com locutor < variedades.
-    por_perfil = {p['id']: p for p in premium['por_perfil']}
-    assert [p['id'] for p in premium['por_perfil']] == ['musical_enxuto', 'popular', 'musical_curado', 'variedades']
-    assert premium['por_perfil'][0]['preco_hora_brl'] < premium['por_perfil'][1]['preco_hora_brl'] \
-        < premium['por_perfil'][2]['preco_hora_brl'] < premium['por_perfil'][3]['preco_hora_brl']
-    assert por_perfil['musical_curado']['preco_hora_brl'] == premium['preco_hora_brl']
-    # Programa sem escolha usa os modelos padrão; o painel mostra quais são.
-    assert catalogo['padrao'] == {'texto': settings.llm_model, 'voz': settings.elevenlabs_model}
-    # Explica só os modelos das combinações oferecidas, dizendo se escrevem ou falam.
-    assert {m: d['funcao'] for m, d in catalogo['modelos'].items()} == {'claude-opus-5': 'texto', 'eleven_v3': 'voz'}
-
-    for tarifa in (TARIFA_SONNET, TARIFA_FLASH):
-        assert e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root).status_code == 200
-    precos = {c['id']: c['preco_hora_brl'] for c in
-              e2e.client.get('/billing/combinacoes', headers=e2e.user).json()['combinacoes']}
-    assert list(precos) == ['premium', 'equilibrada', 'agil', 'essencial']
-    assert precos['premium'] > precos['equilibrada'] > precos['agil'] > precos['essencial']
+    por_perfil = {p['id']: p for p in plano['por_perfil']}
+    assert [p['id'] for p in plano['por_perfil']] == ['musical_enxuto', 'popular', 'musical_curado', 'variedades']
+    assert plano['por_perfil'][0]['preco_hora_brl'] < plano['por_perfil'][1]['preco_hora_brl'] \
+        < plano['por_perfil'][2]['preco_hora_brl'] < plano['por_perfil'][3]['preco_hora_brl']
+    assert por_perfil['musical_curado']['preco_hora_brl'] == plano['preco_hora_brl']
+    assert catalogo['padrao'] == {'texto': 'claude-sonnet-5-5', 'voz': 'eleven_v4'}
+    assert {m: d['funcao'] for m, d in catalogo['modelos'].items()} == {'claude-sonnet-5-5': 'texto', 'eleven_v4': 'voz'}
+    partes = plano['custo_hora_brl']
+    assert sum(partes.values()) == pytest.approx(plano['preco_hora_brl'], abs=1e-3)
+    assert partes['voz'] == pytest.approx(calcular(TARIFA_VOZ, {'caracteres': 5087})[1] / 1e6, abs=1e-4)
+    assert plano['preco_mes_referencia_brl'] == pytest.approx(plano['preco_hora_brl'] * 30, abs=1e-2)
+    assert plano['preco_mil_caracteres_brl'] == pytest.approx(1.1)
 
 
-def test_combinacao_desabilitada_por_configuracao_nao_aparece(e2e, monkeypatch):
-    publicar_tarifas(e2e)
-    for tarifa in (TARIFA_SONNET, TARIFA_FLASH):
-        e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root)
-    # Padrão: as 6 combinações dos 3 textos com as 2 vozes, da mais cara à mais barata.
-    assert [c['id'] for c in e2e.client.get('/billing/combinacoes', headers=e2e.user).json()['combinacoes']] == [
-        'premium', 'equilibrada', 'voz_premium', 'texto_premium', 'agil', 'essencial']
-    monkeypatch.setattr(settings, 'ia_combinacoes', [])
-    assert e2e.client.get('/billing/combinacoes', headers=e2e.user).json()['combinacoes'] == []
-
-
-def test_combinacoes_com_v4_entram_com_a_tarifa_publicada(e2e):
-    publicar_tarifas(e2e)
-    for tarifa in (TARIFA_SONNET, TARIFA_FLASH, {**TARIFA_VOZ, 'modelo': 'eleven_v4'}):
-        e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root)
-    catalogo = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
-    combos = {c['id']: c for c in catalogo['combinacoes']}
-    # Cada v4 logo antes da equivalente com v3: mesma tarifa de voz, mesmo preço por hora.
-    assert list(combos) == ['premium_v4', 'premium', 'equilibrada_v4', 'equilibrada', 'voz_premium_v4',
-                            'voz_premium', 'texto_premium', 'agil', 'essencial']
-    assert (combos['premium_v4']['modelo_texto'], combos['premium_v4']['modelo_voz']) == ('claude-opus-5', 'eleven_v4')
-    assert combos['premium_v4']['preco_hora_brl'] == combos['premium']['preco_hora_brl']
-    assert combos['premium_v4']['recomendada'] and not combos['premium']['recomendada']
-    assert 'velocidade' in combos['premium_v4']['limitacoes']
-    assert catalogo['modelos']['eleven_v4']['funcao'] == 'voz'
-
-
-def test_combinacoes_v4_turbo_dependem_da_tarifa_e_calculam_preco(e2e):
-    publicar_tarifas(e2e)
-    for tarifa in (TARIFA_SONNET, TARIFA_FLASH):
-        assert e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root).status_code == 200
-    antes = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
-    assert not any(c['modelo_voz'] == 'eleven_v4_turbo' for c in antes['combinacoes'])
-    assert e2e.client.post('/billing/admin/tarifas', json={
-        **TARIFA_FLASH, 'modelo': 'eleven_v4_turbo',
-    }, headers=e2e.root).status_code == 200
-    catalogo = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
-    combos = {c['id']: c for c in catalogo['combinacoes']}
-    for turbo, flash, texto in [
-        ('premium_v4_turbo', 'texto_premium', 'claude-opus-5'),
-        ('equilibrada_v4_turbo', 'agil', 'claude-sonnet-5'),
-        ('voz_premium_v4_turbo', 'essencial', 'claude-haiku-4-5'),
-    ]:
-        assert combos[turbo]['modelo_voz'] == 'eleven_v4_turbo'
-        assert combos[turbo]['modelo_texto'] == texto
-        assert combos[turbo]['preco_hora_brl'] == combos[flash]['preco_hora_brl']
-        assert 'velocidade' in combos[turbo]['limitacoes']
-    assert catalogo['modelos']['eleven_v4_turbo']['funcao'] == 'voz'
-
-
-def test_locutor_gerado_com_combinacao_escolhida_e_valor(e2e, monkeypatch):
+def test_locutor_gerado_usa_modelos_padronizados_e_mede_custo(e2e, monkeypatch):
     agora = int(time.time())
     publicar_tarifas(e2e)
-    for tarifa in (TARIFA_SONNET, TARIFA_FLASH):
-        e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root)
     ativar(e2e, agora - 60, agora + 86400)
     llm = MagicMock(return_value=resposta_llm('{"ok": true}', 3000, 800))
     monkeypatch.setattr('app.llm.client._client.messages.create', llm)
-    chamadas = []
-    monkeypatch.setattr('app.config.router.gerar_configuracao_ia', gerador_configuracao_medido(chamadas))
+    monkeypatch.setattr('app.config.router.gerar_configuracao_ia', gerador_configuracao_medido())
     monkeypatch.setattr('app.config.router.criar_vinhetas_com_seguranca', lambda *a, **k: None)
 
-    # Combinação sem tarifa publicada (ou inexistente) é recusada antes de gerar.
-    r = e2e.client.post('/config/radialistas/gerar-ia', json={'descricao': 'manhã', 'combinacao_id': 'inexistente'},
-                        headers=e2e.user)
-    assert r.status_code == 422 and llm.call_count == 0
-
-    r = e2e.client.post('/config/radialistas/gerar-ia', json={'descricao': 'manhã animada', 'combinacao_id': 'agil'},
-                        headers=e2e.user)
+    r = e2e.client.post('/config/radialistas/gerar-ia', json={'descricao': 'manhã animada'}, headers=e2e.user)
     assert r.status_code == 201, r.text
     corpo = r.json()
-    # A persona foi gerada com o texto da combinação.
-    assert llm.call_args.kwargs['model'] == 'claude-sonnet-5' and chamadas == ['claude-sonnet-5']
-    assert corpo['combinacao']['id'] == 'agil' and corpo['combinacao']['preco_hora_brl'] > 0
-    esperado = calcular(TARIFA_SONNET, {'entrada': 3000, 'saida': 800})[1] / 1_000_000
+    assert llm.call_args.kwargs['model'] == 'claude-sonnet-5-5'
+    assert corpo['combinacao']['id'] == 'locufy' and corpo['combinacao']['preco_hora_brl'] > 0
+    esperado = calcular(TARIFA_TEXTO, {'entrada': 3000, 'saida': 800})[1] / 1_000_000
     assert corpo['custo_geracao_brl'] == pytest.approx(esperado, abs=1e-4)
     programa_id, radialista_id = corpo['programa']['id'], corpo['radialista']['id']
-    modelos = conta(e2e).modelos
-    assert modelos[str(programa_id)] == {'texto': 'claude-sonnet-5', 'voz': 'eleven_flash_v2_5',
-                                         'combinacao': 'agil', 'programa_id': programa_id}
-    assert modelos[f'radialista:{radialista_id}']['combinacao'] == 'agil'
-    [geracao] = [u for u in usos(e2e) if u.modelo == 'claude-sonnet-5']
+    [geracao] = [u for u in usos(e2e) if u.modelo == 'claude-sonnet-5-5']
     assert geracao.estado == 'concluido' and geracao.funcionalidade == 'configuracao_ia'
 
-    # Fala do programa sai com a voz da combinação.
+    # Fala do programa sai sempre com eleven_v4.
     voz = VozFalsa()
     monkeypatch.setattr('app.tts.client.httpx.Client', voz.Cliente)
     r = e2e.client.post(f'/live/{radialista_id}/tts', headers=e2e.user,
                         json={'texto': 'Bom dia!', 'tom': 'neutro', 'tipo': 'abertura', 'programa_id': programa_id})
-    assert r.status_code == 200 and voz.payloads[-1]['model_id'] == 'eleven_flash_v2_5'
-    assert [u.modelo for u in usos(e2e) if u.tipo == 'tts'] == ['eleven_flash_v2_5']
-
-    # Troca de combinação vale para as próximas gerações do programa.
-    r = e2e.client.put('/billing/combinacao', json={'combinacao_id': 'premium', 'programa_id': programa_id},
-                       headers=e2e.user)
-    assert r.status_code == 200 and r.json()[str(programa_id)]['voz'] == 'eleven_v3'
-    e2e.client.post(f'/live/{radialista_id}/tts', headers=e2e.user,
-                    json={'texto': 'Boa tarde!', 'tom': 'neutro', 'tipo': 'abertura', 'programa_id': programa_id})
-    assert voz.payloads[-1]['model_id'] == 'eleven_v3'
+    assert r.status_code == 200 and voz.payloads[-1]['model_id'] == 'eleven_v4'
+    assert [u.modelo for u in usos(e2e) if u.tipo == 'tts'] == ['eleven_v4']
 
 
-def test_preview_e_commit_com_combinacao(e2e, monkeypatch):
+def test_preview_e_commit_com_plano_unico(e2e, monkeypatch):
     agora = int(time.time())
     publicar_tarifas(e2e)
     ativar(e2e, agora - 60, agora + 86400)
     llm = MagicMock(return_value=resposta_llm('{"ok": true}', 2000, 500))
     monkeypatch.setattr('app.llm.client._client.messages.create', llm)
-    chamadas = []
-    monkeypatch.setattr('app.config.router.gerar_configuracao_ia', gerador_configuracao_medido(chamadas))
+    monkeypatch.setattr('app.config.router.gerar_configuracao_ia', gerador_configuracao_medido())
     monkeypatch.setattr('app.config.router.criar_vinhetas_com_seguranca', lambda *a, **k: None)
-    r = e2e.client.post('/config/radialistas/gerar-ia/preview', json={'descricao': 'noite', 'combinacao_id': 'premium'},
-                        headers=e2e.user)
+    r = e2e.client.post('/config/radialistas/gerar-ia/preview', json={'descricao': 'noite'}, headers=e2e.user)
     assert r.status_code == 200, r.text
     preview = r.json()
-    assert preview['combinacao']['id'] == 'premium' and preview['custo_geracao_brl'] > 0
-    assert chamadas == ['claude-opus-5']
+    assert preview['combinacao']['id'] == 'locufy' and preview['custo_geracao_brl'] > 0
+    assert llm.call_args.kwargs['model'] == 'claude-sonnet-5-5'
     r = e2e.client.post('/config/radialistas/gerar-ia/commit', headers=e2e.user, json={
-        'radialista': preview['radialista'], 'programa': preview['programa'], 'geracao_id': preview['geracao_id'],
-        'combinacao_id': 'premium'})
+        'radialista': preview['radialista'], 'programa': preview['programa'], 'geracao_id': preview['geracao_id']})
     assert r.status_code == 201, r.text
-    assert conta(e2e).modelos[str(r.json()['programa']['id'])]['combinacao'] == 'premium'
-
-
-def test_catalogo_mostra_composicao_do_custo_e_preco_do_exemplo(e2e, monkeypatch):
-    from app.billing import combinacoes
-    monkeypatch.setattr(combinacoes, 'exemplos', lambda: {'premium': {
-        'pedido': 'Anuncie Twist and Shout.', 'texto': 'Boa tarde!', 'audio_url': '/exemplos/combinacoes/premium.mp3',
-        'duracao_segundos': 23.8, 'caracteres_voz': 480, 'unidades_texto': {'entrada': 2800, 'saida': 160}}})
-    publicar_tarifas(e2e)
-    combos = {c['id']: c for c in e2e.client.get('/billing/combinacoes', headers=e2e.user).json()['combinacoes']}
-    premium = combos['premium']
-    assert combos['voz_premium']['exemplo'] is None  # sem exemplo gravado, o card só não mostra o áudio
-    partes = premium['custo_hora_brl']
-    assert sum(partes.values()) == pytest.approx(premium['preco_hora_brl'], abs=1e-3)
-    assert partes['voz'] == pytest.approx(calcular(TARIFA_VOZ, {'caracteres': 5087})[1] / 1e6, abs=1e-4)
-    assert premium['preco_mes_referencia_brl'] == pytest.approx(premium['preco_hora_brl'] * 30, abs=1e-2)
-    assert premium['preco_mil_caracteres_brl'] == pytest.approx(1.1)
-    # Preço do exemplo = unidades medidas na geração × tarifa vigente (texto + voz).
-    esperado = (calcular(TARIFA_TEXTO, {'entrada': 2800, 'saida': 160})[1] + calcular(TARIFA_VOZ, {'caracteres': 480})[1]) / 1e6
-    assert premium['exemplo']['preco_brl'] == pytest.approx(esperado, abs=1e-4)
-    assert premium['exemplo']['audio_url'] == '/exemplos/combinacoes/premium.mp3' and premium['exemplo']['voz_padrao']
-
-
-def test_plano_unico_e_a_unica_combinacao_oferecida_por_padrao(e2e, monkeypatch):
-    monkeypatch.setattr(settings, 'ia_combinacoes', ['locufy'])
-    publicar_tarifas(e2e)
-    tarifa_texto = {**TARIFA_SONNET, 'modelo': settings.plano_modelo_texto}
-    for tarifa in (tarifa_texto, {**TARIFA_VOZ, 'modelo': settings.plano_modelo_voz}):
-        assert e2e.client.post('/billing/admin/tarifas', json=tarifa, headers=e2e.root).status_code == 200
-    catalogo = e2e.client.get('/billing/combinacoes', headers=e2e.user).json()
-    assert [c['id'] for c in catalogo['combinacoes']] == ['locufy']
-    plano = catalogo['combinacoes'][0]
-    assert (plano['modelo_texto'], plano['modelo_voz']) == (settings.plano_modelo_texto, 'eleven_v4')
-    assert plano['recomendada'] and plano['preco_hora_brl'] > 0
-    assert catalogo['padrao'] == {'texto': settings.llm_model, 'voz': settings.elevenlabs_model}
+    assert r.json()['combinacao']['id'] == 'locufy'

@@ -23,8 +23,6 @@ import re
 from typing import Any, Literal, Mapping
 from zoneinfo import ZoneInfo
 
-from app.billing.contexto_ia import modelo_efetivo
-from app.config.settings import settings
 from app.dados.fontes import dados_do_bloco, no_bloco
 from app.dados.texto_externo import nome_seguro
 from app.dados.verificavel import DadoVerificavel
@@ -64,7 +62,6 @@ from app.live.relogio import (
 from app.live.ritmo_voz import categoria_ritmo
 from app.live.roteiro import _PATROCINADOR_RE, _VINHETA_RE, DecisaoBloco, EntradaEmissao, tipo_na_posicao
 from app.numeros import cardinal_feminino, numero_por_extenso
-from app.tts.modelos import MODELOS_COM_TAGS
 
 logger = logging.getLogger("radialista.live")
 
@@ -681,7 +678,7 @@ def montar_contexto(entrada: EntradaEmissao, decisao: DecisaoBloco, resolucao: R
     sorteia_estilo = comportamento.naturalidade_encenada and categoria not in _CATEGORIAS_NOTICIA_LIKE
     mudanca_de_ideia = sorteia_estilo and random.random() < _PROB_MUDANCA_DE_IDEIA
     imperfeicao = sorteia_estilo and random.random() < _PROB_IMPERFEICAO_GRAMATICAL
-    modelo_com_tags = modelo_efetivo("tts", settings.elevenlabs_model) in MODELOS_COM_TAGS
+    modelo_com_tags = True
 
     aberturas, fechamentos = _aberturas_e_fechamentos(falas_categoria)
     tom_anterior = portas.ultimo_tom(programa.id)

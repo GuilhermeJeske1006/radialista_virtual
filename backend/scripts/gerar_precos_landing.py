@@ -29,8 +29,8 @@ def _llm(modelo):
 
 
 def tarifas():
-    voz = settings.ia_tarifas_tts[settings.plano_modelo_voz]
-    return {"texto": _llm(settings.plano_modelo_texto), "classificacao": _llm(settings.llm_classification_model),
+    voz = settings.ia_tarifas_tts[settings.elevenlabs_model]
+    return {"texto": _llm(settings.llm_model), "classificacao": _llm(settings.llm_classification_model),
             "voz": _tarifa({"caracteres": {"preco": str(voz), "divisor": "1000"}})}
 
 
@@ -64,8 +64,8 @@ window.LOCUFY_CONFIG = {{ appUrl: 'https://app.locufybr.com', whatsappNumber: '5
 
 // GERADO por backend/scripts/gerar_precos_landing.py: não edite os números à mão.
 // Plano único (Locufy Flex): o cliente não escolhe modelo. O preço por hora depende do tipo de programa, porque
-// programa com mais conversa tem mais fala. Base: simulação de 1 h com LLM real ({settings.plano_modelo_texto} + voz
-// {settings.plano_modelo_voz}), tarifas de referência, câmbio R$ {settings.ia_cambio_brl_usd:.2f}, fator 2× e sem cache
+// programa com mais conversa tem mais fala. Base: simulação de 1 h com LLM real ({settings.llm_model} + voz
+// {settings.elevenlabs_model}), tarifas de referência, câmbio R$ {settings.ia_cambio_brl_usd:.2f}, fator 2× e sem cache
 // de prompt (pior caso). Ver docs/analises/2026-12-01-custo-por-tipo-de-programa.md.
 // porMensagem: mensagem de ouvinte no WhatsApp, pior caso (classificação + resposta gerada), medido em 10 mensagens reais.
 window.LOCUFY_PRECOS = {{

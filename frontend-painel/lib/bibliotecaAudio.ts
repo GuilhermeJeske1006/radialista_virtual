@@ -22,6 +22,47 @@ export type BibliotecaAudioItem = {
 
 export type UsoVinheta = "generica" | "promocao";
 
+export const EXTENSOES_AUDIO_PERMITIDAS = [".mp3", ".m4a", ".wav", ".ogg"] as const;
+export const TAMANHO_MAXIMO_AUDIO_BYTES = 15 * 1024 * 1024;
+export const ACCEPT_AUDIO = "audio/*,.mp3,.m4a,.wav,.ogg";
+
+export type ArquivoRejeitado = { arquivo: File; motivo: string };
+
+export function validarArquivosAudio(arquivos: File[]): {
+  validos: File[];
+  rejeitados: ArquivoRejeitado[];
+} {
+  const validos: File[] = [];
+  const rejeitados: ArquivoRejeitado[] = [];
+
+  for (const arquivo of arquivos) {
+    const nome = arquivo.name || "";
+    const ponto = nome.lastIndexOf(".");
+    const extensao = ponto >= 0 ? nome.slice(ponto).toLowerCase() : "";
+    if (!EXTENSOES_AUDIO_PERMITIDAS.includes(extensao as (typeof EXTENSOES_AUDIO_PERMITIDAS)[number])) {
+      rejeitados.push({ arquivo, motivo: "formato não suportado (use mp3, m4a, wav ou ogg)" });
+      continue;
+    }
+    if (arquivo.size <= 0) {
+      rejeitados.push({ arquivo, motivo: "arquivo vazio" });
+      continue;
+    }
+    if (arquivo.size > TAMANHO_MAXIMO_AUDIO_BYTES) {
+      rejeitados.push({ arquivo, motivo: "maior que 15MB" });
+      continue;
+    }
+    validos.push(arquivo);
+  }
+
+  return { validos, rejeitados };
+}
+
+export function formatarTamanhoArquivo(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
 export type CamposFormVinheta = {
   nome: string;
   categoria_id: number | null;
@@ -45,6 +86,46 @@ export function dadosFormVinheta(campos: CamposFormVinheta, criando: boolean): F
   if (campos.arquivo) dados.set(criando ? "arquivos" : "arquivo", campos.arquivo);
   return dados;
 }
+
+export function dadosFormVinhetaLote(
+  arquivos: File[],
+  opcoes: { categoria_id: number | null; cor?: string; uso?: UsoVinheta; nome?: string }
+): FormData {
+  const dados = new FormData();
+  if (opcoes.nome && arquivos.length === 1) dados.set("nome", opcoes.nome);
+  if (opcoes.categoria_id !== null) dados.set("categoria_id", String(opcoes.categoria_id));
+  if (opcoes.cor) dados.set("cor", opcoes.cor);
+  dados.set("uso", opcoes.uso ?? "generica");
+  for (const arquivo of arquivos) {
+    dados.append("arquivos", arquivo);
+  }
+  return dados;
+}
+
+export function dadosFormPatrocinadoresLote(arquivos: File[], categoria_id: number | null): FormData {
+  const dados = new FormData();
+  if (categoria_id !== null) dados.set("categoria_id", String(categoria_id));
+  for (const arquivo of arquivos) {
+    dados.append("arquivos", arquivo);
+  }
+  return dados;
+}
+
+export type ModoInsercaoProgramacao = "intercalar" | "fim" | "inicio";
+
+export type ItemInsercaoProgramacao = {
+  bloco: string;
+  nome: string;
+  tipo: "biblioteca" | "propaganda";
+};
+
+export type ResultadoInsercaoPrograma = {
+  programa_id: number;
+  nome: string;
+  adicionados: string[];
+  ignorados: string[];
+  estrutura_blocos: string[];
+};
 
 export type PapelVinheta = "abertura" | "passagem" | "encerramento";
 export type StatusVinheta = "pendente" | "gerando" | "pronta" | "erro";

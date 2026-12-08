@@ -245,3 +245,37 @@ def test_item_de_outra_conta_nao_e_visivel(client, account_factory, auth_headers
 
     resposta = client.get(f"/biblioteca-audio/{criado['id']}/audio", headers=auth_headers(outro.id))
     assert resposta.status_code == 404
+
+
+def test_criar_varios_itens_em_lote_usa_nome_do_arquivo(client, account, auth_headers):
+    categoria = client.post(
+        "/categorias-vinheta", json={"nome": "Efeitos Sonoros"}, headers=auth_headers(account.id)
+    ).json()
+
+    resposta = client.post(
+        "/biblioteca-audio",
+        data={"categoria_id": str(categoria["id"]), "uso": "generica"},
+        files=[
+            ("arquivos", ("aplausos.mp3", io.BytesIO(_mp3_sintetico(1000)), "audio/mpeg")),
+            ("arquivos", ("risada-plateia.mp3", io.BytesIO(_mp3_sintetico(1000)), "audio/mpeg")),
+        ],
+        headers=auth_headers(account.id),
+    )
+    assert resposta.status_code == 201
+    itens = resposta.json()
+    assert [item["nome"] for item in itens] == ["aplausos", "risada-plateia"]
+    assert all(item["categoria_id"] == categoria["id"] for item in itens)
+
+
+def test_lote_com_um_arquivo_invalido_nao_grava_nenhum(client, account, auth_headers, tmp_path):
+    resposta = client.post(
+        "/biblioteca-audio",
+        files=[
+            ("arquivos", ("ok.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg")),
+            ("arquivos", ("invalido.exe", io.BytesIO(b"nao-audio"), "application/octet-stream")),
+        ],
+        headers=auth_headers(account.id),
+    )
+    assert resposta.status_code == 400
+    assert client.get("/biblioteca-audio", headers=auth_headers(account.id)).json() == []
+    assert list(tmp_path.rglob("*.mp3")) == []

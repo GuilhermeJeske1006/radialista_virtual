@@ -137,7 +137,6 @@ export type QualidadeVoz = {
 };
 
 export type ConfiguracaoVoz = {
-  modelo: string | null;
   perfil: "atual" | "natural";
   formato: "mp3_44100_128" | "mp3_44100_192";
   pronuncias: Record<string, string>;

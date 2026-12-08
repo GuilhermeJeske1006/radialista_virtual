@@ -335,6 +335,7 @@ def _p_tags(db, account, radialista, programa, mp):
     programa.estrutura_blocos = ["comentario"]
     programa.ia_pode_adicionar_blocos = False
     mp.setattr("app.live.router.settings.elevenlabs_model", "eleven_v3")
+    mp.setattr("app.live.router.settings.fala_wpm_padrao_por_modelo", {"eleven_v3": 162, "eleven_v4": 158})
 
 
 def _buscar_pedido_sem_resultado(query, **kw):

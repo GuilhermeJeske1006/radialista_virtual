@@ -22,7 +22,7 @@ import { marcarVinhetasCriadas } from "../../components/VinhetasProgramaSection"
 import { LocufySpin } from "../../components/LocufyLogo";
 import CombinacaoSelect from "../../components/CombinacaoSelect";
 import DescobertaFontesPrograma from "../../components/DescobertaFontesPrograma";
-import { Combinacao, reaisPreciso } from "../../lib/combinacoes";
+import { reaisPreciso } from "../../lib/combinacoes";
 
 type RadialistaProposto = ConfiguracaoIAPreview["radialista"];
 type ProgramaProposto = ConfiguracaoIAPreview["programa"];
@@ -72,7 +72,6 @@ export default function RadialistasPage() {
   const [tipoRadioConta, setTipoRadioConta] = useState("");
   const [tiposRadio, setTiposRadio] = useState<TipoRadio[]>([]);
   const [radioPerfil, setRadioPerfil] = useState<RadioPerfil | null>(null);
-  const [combinacao, setCombinacao] = useState<Combinacao | null>(null);
 
   useEffect(() => {
     apiFetch<RadioPerfil>("/config/radio")
@@ -120,7 +119,7 @@ export default function RadialistasPage() {
     try {
       const preview = await apiFetch<ConfiguracaoIAPreview>("/config/radialistas/gerar-ia/preview", {
         method: "POST",
-        body: JSON.stringify({ descricao: descricaoIA.trim(), combinacao_id: combinacao?.id ?? null }),
+        body: JSON.stringify({ descricao: descricaoIA.trim() }),
       });
       setProposta(preview);
       setRadialistaEdit(preview.radialista);
@@ -160,7 +159,6 @@ export default function RadialistasPage() {
           instrucao: instrucao ?? "",
           radialista: radialistaEdit,
           programa: programaEdit,
-          combinacao_id: combinacao?.id ?? null,
         }),
       });
       setProposta(preview);
@@ -186,7 +184,6 @@ export default function RadialistasPage() {
           radialista: radialistaEdit,
           programa: programaEdit,
           geracao_id: geracaoId,
-          combinacao_id: combinacao?.id ?? null,
         }),
       });
       setRadialistaAtualId(criado.radialista.id);
@@ -340,7 +337,7 @@ export default function RadialistasPage() {
               </p>
             )}
             <div className="mt-4">
-              <CombinacaoSelect value={combinacao?.id ?? null} onChange={setCombinacao} disabled={gerandoIA} />
+              <CombinacaoSelect disabled={gerandoIA} />
             </div>
             {erroIA && <p className="text-sm text-laranja mt-2">{erroIA}</p>}
             <div className="flex justify-end gap-3 mt-5">
@@ -524,7 +521,7 @@ export default function RadialistasPage() {
                 suspenso={criandoFinal || processandoRefinamento}
                 onAplicar={aplicarFontes} onBusy={setBuscandoFontes} />
             </div>
-            <h3 className="font-mono text-xs uppercase tracking-wide text-acento-claro mb-2">Modelos e valor</h3>
+            <h3 className="font-mono text-xs uppercase tracking-wide text-acento-claro mb-2">Plano e valor</h3>
             {proposta.custo_geracao_brl != null && (
               <p className="text-xs text-fg/65 mb-2">
                 Valor desta geração: {reaisPreciso(proposta.custo_geracao_brl)}. Refinar ou gerar de novo é uma nova
@@ -533,8 +530,6 @@ export default function RadialistasPage() {
             )}
             <div className="mb-4">
               <CombinacaoSelect
-                value={combinacao?.id ?? null}
-                onChange={setCombinacao}
                 programa={programaEdit}
                 disabled={criandoFinal || processandoRefinamento}
               />
