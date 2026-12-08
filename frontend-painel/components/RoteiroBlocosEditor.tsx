@@ -4,9 +4,115 @@ import { useState } from "react";
 import { apiFetchBlob, ApiError } from "../lib/api";
 import { BLOCOS_PRESET, CategoriaVinheta, Patrocinador, rotuloBloco } from "../lib/types";
 import { estimarDuracaoBloco, formatarDuracaoBloco } from "../lib/duracaoBloco";
-import { agruparPorCategoria, BibliotecaAudioItem, formatarDuracao } from "../lib/bibliotecaAudio";
+import { agruparPorCategoria, BibliotecaAudioItem, formatarDuracao, inferirPapelPorCategoria } from "../lib/bibliotecaAudio";
 import { CORES_BLOCO, kindDoBloco, LEGENDA_BLOCO_KIND } from "../lib/blocoVisual";
 import { LocufySpin } from "./LocufyLogo";
+
+const VINHETA_ANY_RE = /^vinheta:(\d+|abertura|passagem|ida_intervalo|volta_intervalo)$/;
+const PATROCINADOR_ANY_RE = /^patrocinador:\d+$/;
+const TAMANHO_BLOCO_CONTEUDO = 3;
+
+const SLOTS_ROTACAO = [
+  { value: "vinheta:abertura", label: "Abertura (rotação)" },
+  { value: "vinheta:passagem", label: "Passagem (rotação)" },
+  { value: "vinheta:ida_intervalo", label: "Ida de intervalo (rotação)" },
+  { value: "vinheta:volta_intervalo", label: "Volta de intervalo (rotação)" },
+];
+
+function ehVinhetaBloco(bloco: string): boolean {
+  return VINHETA_ANY_RE.test(bloco.trim());
+}
+
+function ehPatrocinadorBloco(bloco: string): boolean {
+  return PATROCINADOR_ANY_RE.test(bloco.trim());
+}
+
+function avisosDeVinhetagem(blocos: string[]): string[] {
+  const avisos: string[] = [];
+  let temConsecutiva = false;
+  let temExcessoBloco = false;
+  let vinhetasNoBloco = 0;
+  let conteudoNoBloco = 0;
+
+  for (let i = 0; i < blocos.length; i++) {
+    const atual = blocos[i].trim();
+    const anterior = i > 0 ? blocos[i - 1].trim() : null;
+    if (ehVinhetaBloco(atual) && anterior && ehVinhetaBloco(anterior)) {
+      temConsecutiva = true;
+    }
+    if (ehPatrocinadorBloco(atual)) {
+      vinhetasNoBloco = 0;
+      conteudoNoBloco = 0;
+      continue;
+    }
+    if (ehVinhetaBloco(atual)) {
+      if (atual === "vinheta:ida_intervalo" || atual === "vinheta:volta_intervalo") {
+        continue;
+      }
+      if (i === 0 && atual === "vinheta:abertura") {
+        continue;
+      }
+      vinhetasNoBloco += 1;
+      if (vinhetasNoBloco > 1) temExcessoBloco = true;
+      continue;
+    }
+    conteudoNoBloco += 1;
+    if (conteudoNoBloco >= TAMANHO_BLOCO_CONTEUDO) {
+      conteudoNoBloco = 0;
+      vinhetasNoBloco = 0;
+    }
+  }
+
+  if (temConsecutiva) {
+    avisos.push("Há vinhetas seguidas na sequência — evite colar duas vinhetas; o ao vivo pula vinhetas consecutivas.");
+  }
+  if (temExcessoBloco) {
+    avisos.push("Há mais de 1 vinheta no mesmo bloco editorial — prefira 1 vinheta por bloco ou use o slot de rotação.");
+  }
+  return avisos;
+}
+
+function distribuirVinhetasPorBloco(blocosAtuais: string[], candidatas: string[]): string[] {
+  const novas = candidatas.map((b) => b.trim()).filter((b) => b && !blocosAtuais.includes(b));
+  if (novas.length === 0) return blocosAtuais;
+
+  const resultado = [...blocosAtuais];
+  if (resultado.length === 0) {
+    // Sem conteúdo ainda: insere no máximo 1 vinheta, nunca empilha todas.
+    return [novas[0]];
+  }
+
+  let cursorNova = 0;
+  let conteudoNoBloco = 0;
+  let blocoTemVinheta = false;
+
+  for (let i = 0; i < resultado.length && cursorNova < novas.length; i++) {
+    const item = resultado[i].trim();
+    if (ehPatrocinadorBloco(item)) {
+      conteudoNoBloco = 0;
+      blocoTemVinheta = false;
+      continue;
+    }
+    if (ehVinhetaBloco(item)) {
+      blocoTemVinheta = true;
+      continue;
+    }
+    conteudoNoBloco += 1;
+    const proximo = i + 1 < resultado.length ? resultado[i + 1].trim() : null;
+    const fimDoBloco = conteudoNoBloco >= TAMANHO_BLOCO_CONTEUDO || i === resultado.length - 1;
+    if (fimDoBloco) {
+      if (!blocoTemVinheta && (!proximo || !ehVinhetaBloco(proximo))) {
+        resultado.splice(i + 1, 0, novas[cursorNova]);
+        cursorNova += 1;
+        i += 1;
+      }
+      conteudoNoBloco = 0;
+      blocoTemVinheta = false;
+    }
+  }
+
+  return resultado;
+}
 
 // Payload trocado via dataTransfer no drag-and-drop: "novo" = item vindo da paleta (ainda nao
 // esta na sequencia), "sequencia" = reordenando um bloco que ja esta na sequencia (por indice,
@@ -61,6 +167,11 @@ export default function RoteiroBlocosEditor({
     const validos = novosBlocos.map((b) => b.trim()).filter(Boolean);
     if (validos.length === 0) return;
     onChange([...blocos, ...validos]);
+  }
+
+  function adicionarVinhetasPorBloco(novosBlocos: string[]) {
+    const distribuido = distribuirVinhetasPorBloco(blocos, novosBlocos);
+    if (distribuido !== blocos) onChange(distribuido);
   }
 
   function inserirEm(indiceAlvo: number, payload: PayloadArraste) {
@@ -134,7 +245,11 @@ export default function RoteiroBlocosEditor({
 
   const filtro = filtroPaleta.trim().toLowerCase();
   const presetsFiltrados = filtro ? BLOCOS_PRESET.filter((p) => p.label.toLowerCase().includes(filtro)) : BLOCOS_PRESET;
+  const slotsRotacaoFiltrados = filtro
+    ? SLOTS_ROTACAO.filter((s) => s.label.toLowerCase().includes(filtro))
+    : SLOTS_ROTACAO;
   const vinhetasFiltradas = filtro ? vinhetas.filter((v) => v.nome.toLowerCase().includes(filtro)) : vinhetas;
+  const avisosVinheta = avisosDeVinhetagem(blocos);
   const patrocinadoresFiltrados = (filtro
     ? patrocinadores.filter((p) => p.nome.toLowerCase().includes(filtro))
     : patrocinadores
@@ -186,6 +301,17 @@ export default function RoteiroBlocosEditor({
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {avisosVinheta.length > 0 && (
+          <div
+            role="status"
+            className="mb-3 rounded-xl border border-laranja/35 bg-laranja/10 px-3.5 py-2.5 text-xs text-fg/85 space-y-1"
+          >
+            {avisosVinheta.map((aviso, idx) => (
+              <p key={idx}>{aviso}</p>
+            ))}
           </div>
         )}
 
@@ -347,23 +473,52 @@ export default function RoteiroBlocosEditor({
           </section>
         )}
 
+        {slotsRotacaoFiltrados.length > 0 && (
+          <section>
+            <h3 className="font-mono text-xs uppercase tracking-wide text-acento-claro mb-2">Rotação de vinhetas</h3>
+            <div className="grid grid-cols-1 gap-1.5">
+              {slotsRotacaoFiltrados.map((slot) => {
+                const cor = corDoBloco(slot.value);
+                return (
+                  <button
+                    key={slot.value}
+                    type="button"
+                    draggable
+                    onDragStart={(e) => iniciarArraste(e, { origem: "novo", valor: slot.value }, "copy")}
+                    onClick={() => adicionar(slot.value)}
+                    className={`cursor-grab active:cursor-grabbing flex items-center gap-1.5 text-left rounded-xl border px-3 py-2 text-xs hover:border-acento-claro/40 hover:bg-fg/5 ${cor.borda}`}
+                  >
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${cor.dot}`} />+ {slot.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {vinhetasFiltradas.length > 0 && (
           <section>
             <h3 className="font-mono text-xs uppercase tracking-wide text-acento-claro mb-2">Vinhetas</h3>
             <div className="space-y-3">
-              {agruparPorCategoria(vinhetasFiltradas, categoriasVinheta).map(([categoria, itens]) => (
+              {agruparPorCategoria(vinhetasFiltradas, categoriasVinheta).map(([categoria, itens]) => {
+                const elegiveis = itens.filter((v) => {
+                  const papel = v.papel ?? inferirPapelPorCategoria(categoria.nome);
+                  return papel !== "efeito" && papel !== "encerramento";
+                });
+                return (
                 <div key={categoria.id ?? "sem-categoria-vinheta"}>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <p className="text-[10px] font-mono font-medium text-fg/65 uppercase tracking-wide">
                       {categoria.nome}
                     </p>
-                    {itens.length > 1 && (
+                    {elegiveis.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => adicionarVarios(itens.map((v) => `vinheta:${v.id}`))}
+                        onClick={() => adicionarVinhetasPorBloco(elegiveis.map((v) => `vinheta:${v.id}`))}
                         className="text-[10px] font-medium text-acento-claro hover:text-acento-dim"
+                        title="Insere no máximo 1 vinheta por bloco editorial, sem empilhar"
                       >
-                        + todos ({itens.length})
+                        + intercalar (máx. 1/bloco)
                       </button>
                     )}
                   </div>
@@ -406,7 +561,8 @@ export default function RoteiroBlocosEditor({
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

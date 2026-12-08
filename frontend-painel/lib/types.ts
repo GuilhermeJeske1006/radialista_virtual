@@ -456,15 +456,24 @@ export const ROTEIRO_JORNALISMO = [
 
 const PATROCINADOR_BLOCO_RE = /^patrocinador:(\d+)$/;
 const VINHETA_BLOCO_RE = /^vinheta:(\d+)$/;
+const VINHETA_SLOT_LABELS: Record<string, string> = {
+  "vinheta:abertura": "Vinheta: Abertura (rotação)",
+  "vinheta:passagem": "Vinheta: Passagem (rotação)",
+  "vinheta:ida_intervalo": "Vinheta: Ida de intervalo (rotação)",
+  "vinheta:volta_intervalo": "Vinheta: Volta de intervalo (rotação)",
+};
 
 // Recebe opcionalmente mapas id -> nome (patrocinadores/vinhetas da conta) pra resolver o
-// label de blocos "patrocinador:<id>"/"vinheta:<id>" -- ver EstruturaBlocosInput.tsx e
-// GradeProgramacaoForm.tsx.
+// label de blocos "patrocinador:<id>"/"vinheta:<id>"/"vinheta:<papel>" -- ver
+// EstruturaBlocosInput.tsx e GradeProgramacaoForm.tsx.
 export function rotuloBloco(
   tipo: string,
   patrocinadores?: Record<number, string>,
   vinhetas?: Record<number, string>
 ): string {
+  if (VINHETA_SLOT_LABELS[tipo]) {
+    return VINHETA_SLOT_LABELS[tipo];
+  }
   const matchPatrocinador = tipo.match(PATROCINADOR_BLOCO_RE);
   if (matchPatrocinador) {
     const id = Number(matchPatrocinador[1]);

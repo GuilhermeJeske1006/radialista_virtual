@@ -23,6 +23,7 @@ const DURACAO_MUSICA_SEGUNDOS = 180;
 
 const PATROCINADOR_RE = /^patrocinador:(\d+)$/;
 const VINHETA_RE = /^vinheta:(\d+)$/;
+const VINHETA_SLOT_RE = /^vinheta:(abertura|passagem|ida_intervalo|volta_intervalo)$/;
 
 function duracaoPorContagemDePalavras(texto: string): number {
   const palavras = texto.trim().split(/\s+/).filter(Boolean).length;
@@ -46,6 +47,10 @@ export function estimarDuracaoBloco(
         : { segundos: 20, estimada: true };
     }
     return { segundos: duracaoPorContagemDePalavras(patrocinador.texto || ""), estimada: true };
+  }
+
+  if (VINHETA_SLOT_RE.test(bloco)) {
+    return { segundos: 8, estimada: true };
   }
 
   const matchVinheta = bloco.match(VINHETA_RE);

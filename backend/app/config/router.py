@@ -33,6 +33,7 @@ from app.live.relogio import PRESETS_INFO, RelogioHora, TotaisRelogio, mensagens
 from app.models.account import Account
 from app.models.assunto_programa import AssuntoPrograma
 from app.models.biblioteca_audio import BibliotecaAudioItem
+from app.models.categoria_vinheta import CategoriaVinheta
 from app.models.fila_ao_vivo import FilaAoVivo
 from app.models.fonte_noticia import FonteNoticia
 from app.models.geracao_ia import GeracaoIA
@@ -42,6 +43,7 @@ from app.models.noticia_historico import NoticiaHistorico
 from app.models.patrocinador import Patrocinador
 from app.models.programa import Programa
 from app.models.programa_radialista import ProgramaRadialista
+from app.models.programa_vinheta import ProgramaVinheta
 from app.models.promessa_no_ar import PromessaNoAr
 from app.models.as_run_evento import AsRunEvento
 from app.models.fala_em_revisao import FalaEmRevisao
@@ -51,7 +53,15 @@ from app.news.seeds_fontes import criar_seeds_fontes
 from app.news.descoberta import DescobertaFontes, PerfilFontes, descobrir_fontes, preencher_fontes_programa
 from app.billing.limites import limite_agentes_efetivo, limite_radialistas_por_programa
 from app.tts.voices import validar_voz_ou_400
-from app.vinhetas.estrutura import ModoInsercao, inserir_blocos_na_estrutura
+from app.vinhetas.estrutura import (
+    ModoInsercao,
+    aplicar_insercao_por_blocos,
+    inserir_blocos_na_estrutura,
+    planejar_insercao_por_blocos,
+    reorganizar_estrutura_por_blocos,
+    segmentar_estrutura,
+)
+from app.vinhetas.politica import PAPEIS_POOL, papel_efetivo, politica_do_programa
 from app.vinhetas.servico import criar_vinhetas_com_seguranca, excluir_dados_do_programa
 
 logger = logging.getLogger("radialista.config")
@@ -1218,16 +1228,42 @@ def listar_programas_da_conta(account: Account = Depends(get_current_account), d
 class InserirBlocosProgramasRequest(BaseModel):
     programa_ids: list[int] = Field(min_length=1)
     blocos: list[str] = Field(min_length=1)
-    modo: ModoInsercao = "intercalar"
+    modo: ModoInsercao = "por_blocos"
     evitar_duplicados: bool = True
+    dry_run: bool = False
+
+
+class BlocoResumoEstrutura(BaseModel):
+    tipo: str
+    rotulo: str
+    itens: list[str]
+    vinhetas_count: int = 0
 
 
 class InserirBlocosProgramaResultado(BaseModel):
     programa_id: int
     nome: str
+    usa_relogio: bool = False
     adicionados: list[str]
     ignorados: list[str]
     estrutura_blocos: list[str]
+    pool_adicionados: dict[str, list[int]] = Field(default_factory=dict)
+    pool_totais: dict[str, int] = Field(default_factory=dict)
+    blocos_resumo: list[BlocoResumoEstrutura] = Field(default_factory=list)
+    avisos: list[str] = Field(default_factory=list)
+
+
+class VinhetaPoolItemResponse(BaseModel):
+    biblioteca_audio_id: int
+    nome: str
+    papel: str
+    origem: str
+    uso: str
+    duracao_segundos: int | None
+    ativo: bool
+    tem_audio: bool
+    no_pool_manual: bool
+    ordem: int
 
 
 def _validar_blocos_insercao(db: Session, account: Account, blocos: list[str]) -> list[str]:
@@ -1278,7 +1314,12 @@ def inserir_blocos_em_programas(
     account: Account = Depends(get_current_account),
     db: Session = Depends(get_db),
 ):
-    """Insere vinhetas e/ou propagandas em um ou mais programas existentes da conta."""
+    """Insere vinhetas e/ou propagandas em um ou mais programas existentes da conta.
+
+    No modo padrão ``por_blocos``, separa por papel editorial (máximo 1 vinheta por bloco),
+    agrupa comerciais em breaks e vincula vinhetas ao pool de rotação do programa. Com
+    ``dry_run=True``, calcula e devolve a prévia sem gravar no banco.
+    """
     blocos_validos = _validar_blocos_insercao(db, account, dados.blocos)
     ids_unicos = list(dict.fromkeys(dados.programa_ids))
 
@@ -1295,31 +1336,215 @@ def inserir_blocos_em_programas(
     resultados: list[InserirBlocosProgramaResultado] = []
     for programa_id in ids_unicos:
         programa = por_id[programa_id]
-        estrutura, adicionados, ignorados = inserir_blocos_na_estrutura(
-            programa,
+        if dados.modo == "por_blocos":
+            plano = (
+                planejar_insercao_por_blocos(
+                    db, account.id, programa, blocos_validos, evitar_duplicados=dados.evitar_duplicados
+                )
+                if dados.dry_run
+                else aplicar_insercao_por_blocos(
+                    db, account.id, programa, blocos_validos, evitar_duplicados=dados.evitar_duplicados
+                )
+            )
+            resultados.append(
+                InserirBlocosProgramaResultado(
+                    programa_id=plano.programa_id,
+                    nome=plano.nome,
+                    usa_relogio=plano.usa_relogio,
+                    adicionados=plano.adicionados,
+                    ignorados=plano.ignorados,
+                    estrutura_blocos=plano.estrutura_blocos,
+                    pool_adicionados=plano.pool_adicionados,
+                    pool_totais=plano.pool_totais,
+                    blocos_resumo=[
+                        BlocoResumoEstrutura(
+                            tipo=seg.tipo,
+                            rotulo=seg.rotulo,
+                            itens=seg.itens,
+                            vinhetas_count=seg.vinhetas_count,
+                        )
+                        for seg in plano.blocos_resumo
+                    ],
+                    avisos=plano.avisos,
+                )
+            )
+        else:
+            estrutura_original = list(programa.estrutura_blocos or [])
+            estrutura, adicionados, ignorados = inserir_blocos_na_estrutura(
+                programa,
+                blocos_validos,
+                modo=dados.modo,
+                evitar_duplicados=dados.evitar_duplicados,
+            )
+            if dados.dry_run:
+                programa.estrutura_blocos = estrutura_original
+            politica = politica_do_programa(programa)
+            resumo = segmentar_estrutura(estrutura, politica)
+            resultados.append(
+                InserirBlocosProgramaResultado(
+                    programa_id=programa.id,
+                    nome=programa.nome,
+                    usa_relogio=programa.relogio_hora is not None,
+                    adicionados=adicionados,
+                    ignorados=ignorados,
+                    estrutura_blocos=estrutura,
+                    blocos_resumo=[
+                        BlocoResumoEstrutura(
+                            tipo=seg.tipo,
+                            rotulo=seg.rotulo,
+                            itens=seg.itens,
+                            vinhetas_count=seg.vinhetas_count,
+                        )
+                        for seg in resumo
+                    ],
+                )
+            )
+
+    if dados.dry_run:
+        db.rollback()
+    else:
+        db.commit()
+        logger.info(
+            "Blocos inseridos em lote nos programas: programas=%s blocos=%s modo=%s account_id=%s",
+            ids_unicos,
             blocos_validos,
-            modo=dados.modo,
-            evitar_duplicados=dados.evitar_duplicados,
+            dados.modo,
+            account.id,
         )
-        resultados.append(
-            InserirBlocosProgramaResultado(
-                programa_id=programa.id,
-                nome=programa.nome,
-                adicionados=adicionados,
-                ignorados=ignorados,
-                estrutura_blocos=estrutura,
+    return resultados
+
+
+def _buscar_programa_da_conta(db: Session, account: Account, programa_id: int) -> Programa:
+    programa = (
+        db.query(Programa)
+        .join(RadioConfig, Programa.radio_config_id == RadioConfig.id)
+        .filter(Programa.id == programa_id, RadioConfig.account_id == account.id)
+        .first()
+    )
+    if programa is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Programa nao encontrado")
+    return programa
+
+
+@router.post("/programas/{programa_id}/reorganizar-blocos", response_model=InserirBlocosProgramaResultado)
+def reorganizar_blocos_do_programa(
+    programa_id: int,
+    account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Reorganiza um programa existente no padrão rádio comercial (máximo 1 vinheta por bloco,
+    pool de rotação por papel e comerciais agrupados em breaks)."""
+    programa = _buscar_programa_da_conta(db, account, programa_id)
+    plano = reorganizar_estrutura_por_blocos(db, account.id, programa)
+    db.commit()
+    logger.info("Estrutura reorganizada por blocos: programa_id=%s account_id=%s", programa.id, account.id)
+    return InserirBlocosProgramaResultado(
+        programa_id=plano.programa_id,
+        nome=plano.nome,
+        usa_relogio=plano.usa_relogio,
+        adicionados=plano.adicionados,
+        ignorados=plano.ignorados,
+        estrutura_blocos=plano.estrutura_blocos,
+        pool_adicionados=plano.pool_adicionados,
+        pool_totais=plano.pool_totais,
+        blocos_resumo=[
+            BlocoResumoEstrutura(
+                tipo=seg.tipo,
+                rotulo=seg.rotulo,
+                itens=seg.itens,
+                vinhetas_count=seg.vinhetas_count,
+            )
+            for seg in plano.blocos_resumo
+        ],
+        avisos=plano.avisos,
+    )
+
+
+@router.get("/programas/{programa_id}/vinhetas-pool", response_model=list[VinhetaPoolItemResponse])
+def listar_vinhetas_pool_programa(
+    programa_id: int,
+    account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Lista todas as vinhetas em rotação no programa (vínculos manuais + automáticas do programa)."""
+    programa = _buscar_programa_da_conta(db, account, programa_id)
+    categorias = {
+        c.id: c.nome
+        for c in db.query(CategoriaVinheta).filter_by(account_id=account.id, tipo="biblioteca").all()
+    }
+    vinculos = (
+        db.query(ProgramaVinheta, BibliotecaAudioItem)
+        .join(BibliotecaAudioItem, ProgramaVinheta.biblioteca_audio_id == BibliotecaAudioItem.id)
+        .filter(ProgramaVinheta.programa_id == programa.id, BibliotecaAudioItem.account_id == account.id)
+        .order_by(ProgramaVinheta.papel.asc(), ProgramaVinheta.ordem.asc(), ProgramaVinheta.id.asc())
+        .all()
+    )
+    itens: list[VinhetaPoolItemResponse] = []
+    vistos: set[tuple[int, str]] = set()
+    for vinculo, item in vinculos:
+        vistos.add((item.id, vinculo.papel))
+        itens.append(
+            VinhetaPoolItemResponse(
+                biblioteca_audio_id=item.id,
+                nome=item.nome,
+                papel=vinculo.papel,
+                origem=item.origem,
+                uso=item.uso,
+                duracao_segundos=item.duracao_segundos,
+                ativo=item.ativo,
+                tem_audio=bool(item.audio_path),
+                no_pool_manual=True,
+                ordem=vinculo.ordem,
             )
         )
 
-    db.commit()
-    logger.info(
-        "Blocos inseridos em lote nos programas: programas=%s blocos=%s modo=%s account_id=%s",
-        ids_unicos,
-        blocos_validos,
-        dados.modo,
-        account.id,
+    autos = (
+        db.query(BibliotecaAudioItem)
+        .filter_by(account_id=account.id, programa_id=programa.id, origem="auto")
+        .order_by(BibliotecaAudioItem.id.asc())
+        .all()
     )
-    return resultados
+    for item in autos:
+        papel = papel_efetivo(item, categorias.get(item.categoria_id))
+        if papel not in PAPEIS_POOL or (item.id, papel) in vistos:
+            continue
+        itens.append(
+            VinhetaPoolItemResponse(
+                biblioteca_audio_id=item.id,
+                nome=item.nome,
+                papel=papel,
+                origem=item.origem,
+                uso=item.uso,
+                duracao_segundos=item.duracao_segundos,
+                ativo=item.ativo,
+                tem_audio=bool(item.audio_path),
+                no_pool_manual=False,
+                ordem=0,
+            )
+        )
+    return itens
+
+
+@router.delete(
+    "/programas/{programa_id}/vinhetas-pool/{biblioteca_audio_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remover_vinheta_pool_programa(
+    programa_id: int,
+    biblioteca_audio_id: int,
+    account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Remove o vínculo de rotação de uma vinheta com o programa (sem apagar o áudio da biblioteca)."""
+    programa = _buscar_programa_da_conta(db, account, programa_id)
+    removidos = (
+        db.query(ProgramaVinheta)
+        .filter_by(programa_id=programa.id, biblioteca_audio_id=biblioteca_audio_id)
+        .delete(synchronize_session=False)
+    )
+    if not removidos:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vinheta nao vinculada ao programa")
+    db.commit()
 
 
 @router.get("/radialistas/{radialista_id}/programas", response_model=list[ProgramaResponse])

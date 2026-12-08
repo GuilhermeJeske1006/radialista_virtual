@@ -26,7 +26,7 @@ import { formatarMinSeg } from "../../lib/relogio";
 const TIPOS_COM_COMPORTAMENTO = ["musica", "noticia", "chamada_ouvinte", "abertura", "comentario", "encerramento"];
 
 const PATROCINADOR_RE = /^patrocinador:(\d+)$/;
-const VINHETA_RE = /^vinheta:(\d+)$/;
+const VINHETA_RE = /^vinheta:(\d+|abertura|passagem|ida_intervalo|volta_intervalo)$/;
 
 function semAcento(texto: string): string {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "");

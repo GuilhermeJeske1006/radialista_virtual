@@ -215,6 +215,7 @@ from app.news.pauta import (  # noqa: F401 -- as funções de pauta são portas 
 )
 from app.postprod.audio_io import duracao_mp3_s
 from app.postprod.client import processar_audio
+from app.vinhetas.rotacao import listar_vinhetas_pool
 from app.vinhetas.servico import vinheta_encerramento
 from pydub.exceptions import PydubException
 from app.tts.client import sintetizar_audio, sintetizar_audio_stream, tts_habilitado
@@ -1045,7 +1046,7 @@ def _buscar_patrocinador_ativo(db: Session, account: Account, tipo: str) -> Patr
 
 def _buscar_vinheta_ativa(db: Session, account: Account, tipo: str) -> BibliotecaAudioItem | None:
     match = _VINHETA_RE.match(tipo)
-    if not match:
+    if not match or not match.group(1).isdigit():
         return None
     return (
         db.query(BibliotecaAudioItem)
@@ -2148,16 +2149,17 @@ def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: fl
     def _duracao(tem_audio: bool, duracao: int | None, texto: str | None) -> float:
         return float(duracao) if tem_audio and duracao else estimar_duracao_s(texto or "", wpm)
 
-    vinhetas: dict[str, list[Peca]] = {"abertura": [], "passagem": []}
-    for item in (
-        db.query(BibliotecaAudioItem)
-        .filter(BibliotecaAudioItem.account_id == account.id, BibliotecaAudioItem.programa_id == programa.id,
-                BibliotecaAudioItem.ativo.is_(True), BibliotecaAudioItem.papel.in_(tuple(vinhetas)))
-        .order_by(BibliotecaAudioItem.id.asc())
-        .all()
-    ):
-        if item.audio_path or (item.texto or "").strip():
-            vinhetas[item.papel].append(Peca(item.id, _duracao(bool(item.audio_path), item.duracao_segundos, item.texto)))
+    vinhetas: dict[str, list[Peca]] = {
+        "abertura": [],
+        "passagem": [],
+        "ida_intervalo": [],
+        "volta_intervalo": [],
+    }
+    for papel in vinhetas:
+        for item in listar_vinhetas_pool(db, account.id, programa.id, papel):
+            vinhetas[papel].append(
+                Peca(item.id, _duracao(bool(item.audio_path), item.duracao_segundos, item.texto))
+            )
 
     ids: list[int] = []
     for bloco in programa.estrutura_blocos or []:
@@ -2176,8 +2178,12 @@ def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: fl
     quadros = tuple(t for t in programa.estrutura_blocos or [] if (programa.quadros_fixos or {}).get(t))
     vinheta_fim = vinheta_encerramento(db, account.id, programa.id)
     return PecasDisponiveis(
-        vinhetas_abertura=tuple(vinhetas["abertura"]), vinhetas_passagem=tuple(vinhetas["passagem"]),
-        patrocinadores=patrocinadores, quadros=quadros,
+        vinhetas_abertura=tuple(vinhetas["abertura"]),
+        vinhetas_passagem=tuple(vinhetas["passagem"]),
+        vinhetas_ida_intervalo=tuple(vinhetas["ida_intervalo"]),
+        vinhetas_volta_intervalo=tuple(vinhetas["volta_intervalo"]),
+        patrocinadores=patrocinadores,
+        quadros=quadros,
         vinheta_encerramento_s=_duracao(bool(vinheta_fim.audio_path), vinheta_fim.duracao_segundos, vinheta_fim.texto)
         if vinheta_fim else 0.0,
         tem_fonte_noticia=getattr(programa, "dose_noticia", "jornalistica") != "nenhuma"

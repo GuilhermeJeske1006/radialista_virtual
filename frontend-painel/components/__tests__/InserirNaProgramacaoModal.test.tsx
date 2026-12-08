@@ -35,13 +35,81 @@ describe("InserirNaProgramacaoModal", () => {
     apiFetchMock.mockReset();
   });
 
-  it("seleciona programas, escolhe modo e envia para /config/programas/inserir-blocos", async () => {
-    apiFetchMock
-      .mockResolvedValueOnce(programasFixture)
-      .mockResolvedValueOnce([
+  it("usa modo por_blocos como padrão, mostra prévia e envia para /config/programas/inserir-blocos", async () => {
+    apiFetchMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/config/programas") return Promise.resolve(programasFixture);
+      if (path === "/config/programas/inserir-blocos") {
+        const body = JSON.parse(String(options?.body ?? "{}"));
+        return Promise.resolve([
+          {
+            programa_id: 1,
+            nome: "Manhã Show",
+            usa_relogio: false,
+            adicionados: body.blocos,
+            ignorados: [],
+            estrutura_blocos: ["abertura", "musica", "vinheta:passagem", "musica"],
+            pool_totais: { passagem: 2 },
+            blocos_resumo: [
+              { tipo: "abertura", rotulo: "Abertura", itens: ["abertura"], vinhetas_count: 0 },
+              { tipo: "bloco", rotulo: "Bloco 1", itens: ["musica", "vinheta:passagem", "musica"], vinhetas_count: 1 },
+            ],
+            avisos: ["Passagem: 2 vinhetas em rotação distribuídas em 1 bloco(s) (máximo 1 vinheta por bloco)."],
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const onClose = vi.fn();
+    const onConcluido = vi.fn();
+
+    render(
+      <InserirNaProgramacaoModal
+        open={true}
+        onClose={onClose}
+        itens={[
+          { bloco: "vinheta:10", nome: "Vinheta 1", tipo: "biblioteca", papel: "passagem" },
+          { bloco: "vinheta:11", nome: "Vinheta 2", tipo: "biblioteca", papel: "passagem" },
+        ]}
+        onConcluido={onConcluido}
+      />
+    );
+
+    await screen.findByText("Manhã Show");
+    await userEvent.click(screen.getByLabelText(/Manhã Show/));
+
+    expect(await screen.findByTestId("previa-por-blocos")).toBeInTheDocument();
+    expect(await screen.findByText(/Bloco 1 \(3 · 1 vinheta\)/)).toBeInTheDocument();
+    expect(screen.getByText("Passagem: 2")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Inserir em 1 programa" }));
+
+    await waitFor(() => {
+      expect(apiFetchMock).toHaveBeenCalledWith(
+        "/config/programas/inserir-blocos",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            programa_ids: [1],
+            blocos: ["vinheta:10", "vinheta:11"],
+            modo: "por_blocos",
+            evitar_duplicados: true,
+          }),
+        })
+      );
+    });
+    expect(onConcluido).toHaveBeenCalledWith("2 bloco(s) inserido(s) em 1 programa(s).");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("permite escolher modo fim e envia para /config/programas/inserir-blocos", async () => {
+    apiFetchMock.mockImplementation((path: string) => {
+      if (path === "/config/programas") return Promise.resolve(programasFixture);
+      return Promise.resolve([
         { programa_id: 1, nome: "Manhã Show", adicionados: ["patrocinador:5", "patrocinador:6"], ignorados: [], estrutura_blocos: [] },
         { programa_id: 2, nome: "Tarde Livre", adicionados: ["patrocinador:5", "patrocinador:6"], ignorados: [], estrutura_blocos: [] },
       ]);
+    });
 
     const onClose = vi.fn();
     const onConcluido = vi.fn();

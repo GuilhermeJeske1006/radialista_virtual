@@ -159,14 +159,31 @@ describe("RoteiroBlocosEditor", () => {
     expect(onChange).toHaveBeenCalledWith(["musica", "abertura", "comentario"]);
   });
 
-  it("botao + todos insere todos os itens da categoria de uma vez", async () => {
+  it("botao + intercalar distribui no maximo 1 vinheta por bloco sem empilhar", async () => {
     const vinheta2 = { ...vinhetaFixture, id: 10, nome: "Passagem" };
     const onChange = renderEditor({
-      blocos: ["abertura"],
+      blocos: ["musica", "comentario", "musica", "noticia", "musica"],
       vinhetas: [vinhetaFixture, vinheta2],
     });
 
-    await userEvent.click(screen.getByRole("button", { name: "+ todos (2)" }));
-    expect(onChange).toHaveBeenCalledWith(["abertura", "vinheta:9", "vinheta:10"]);
+    await userEvent.click(screen.getByRole("button", { name: "+ intercalar (máx. 1/bloco)" }));
+    expect(onChange).toHaveBeenCalledWith([
+      "musica",
+      "comentario",
+      "musica",
+      "vinheta:9",
+      "noticia",
+      "musica",
+      "vinheta:10",
+    ]);
+  });
+
+  it("mostra aviso quando ha vinhetas consecutivas e renderiza slots de rotacao", () => {
+    renderEditor({
+      blocos: ["vinheta:abertura", "vinheta:passagem", "musica"],
+    });
+    expect(screen.getByText("Vinheta: Abertura (rotação)")).toBeInTheDocument();
+    expect(screen.getByText("Vinheta: Passagem (rotação)")).toBeInTheDocument();
+    expect(screen.getByText(/Há vinhetas seguidas na sequência/)).toBeInTheDocument();
   });
 });

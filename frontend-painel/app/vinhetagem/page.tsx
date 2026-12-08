@@ -13,11 +13,15 @@ import {
   ACCEPT_AUDIO,
   BibliotecaAudioItem,
   ItemInsercaoProgramacao,
+  PAPEIS_VINHETA_OPCOES,
+  PapelVinheta,
+  ROTULO_PAPEL_VINHETA,
   UsoVinheta,
   dadosFormPatrocinadoresLote,
   dadosFormVinheta,
   dadosFormVinhetaLote,
   formatarDuracao,
+  inferirPapelPorCategoria,
   temAudio,
   validarArquivosAudio,
 } from "../../lib/bibliotecaAudio";
@@ -46,9 +50,14 @@ type FormInsercao = {
   texto: string;
   voz_id: string | null;
   uso: UsoVinheta;
+  papel: PapelVinheta;
 };
 
-function novaInsercaoVazia(tipo: "biblioteca" | "propaganda", categoriaId: number | null): FormInsercao {
+function novaInsercaoVazia(
+  tipo: "biblioteca" | "propaganda",
+  categoriaId: number | null,
+  nomeCategoria?: string | null
+): FormInsercao {
   return {
     tipo,
     id: null,
@@ -62,6 +71,7 @@ function novaInsercaoVazia(tipo: "biblioteca" | "propaganda", categoriaId: numbe
     texto: "",
     voz_id: null,
     uso: "generica",
+    papel: inferirPapelPorCategoria(nomeCategoria),
   };
 }
 
@@ -213,6 +223,7 @@ export default function VinhetagemPage() {
   }
 
   function editarVinheta(item: BibliotecaAudioItem) {
+    const nomeCategoria = categorias.find((c) => c.id === item.categoria_id)?.nome;
     setFormInsercao({
       tipo: "biblioteca",
       id: item.id,
@@ -226,6 +237,7 @@ export default function VinhetagemPage() {
       texto: "",
       voz_id: null,
       uso: item.uso ?? "generica",
+      papel: item.papel ?? inferirPapelPorCategoria(nomeCategoria),
     });
   }
 
@@ -243,6 +255,7 @@ export default function VinhetagemPage() {
       texto: p.texto ?? "",
       voz_id: p.voz_id ?? null,
       uso: "generica",
+      papel: "passagem",
     });
   }
 
@@ -278,6 +291,7 @@ export default function VinhetagemPage() {
           bloco: `vinheta:${item.id}`,
           nome: item.nome,
           tipo: "biblioteca",
+          papel: item.papel ?? inferirPapelPorCategoria(categoria.nome),
         }));
       } else {
         const dados = dadosFormPatrocinadoresLote(validos, categoria.id);
@@ -334,12 +348,14 @@ export default function VinhetagemPage() {
             categoria_id: formInsercao.categoria_id,
             cor: formInsercao.cor,
             uso: formInsercao.uso,
+            papel: formInsercao.papel,
           });
           const criados = await apiFetchForm<BibliotecaAudioItem[]>("/biblioteca-audio", corpoVinheta, "POST");
           novosItens = criados.map((item) => ({
             bloco: `vinheta:${item.id}`,
             nome: item.nome,
             tipo: "biblioteca",
+            papel: item.papel ?? formInsercao.papel,
           }));
         } else {
           const corpoVinheta = dadosFormVinheta(
@@ -538,11 +554,11 @@ export default function VinhetagemPage() {
             }
 
             const itensProgramaveis: ItemInsercaoProgramacao[] = itensDaCategoria
-              .filter((entrada) =>
-                entrada.tipo === "biblioteca"
-                  ? entrada.item.ativo && temAudio(entrada.item)
-                  : entrada.item.ativo
-              )
+              .filter((entrada) => {
+                if (entrada.tipo === "propaganda") return entrada.item.ativo;
+                const papel = entrada.item.papel ?? inferirPapelPorCategoria(categoria.nome);
+                return entrada.item.ativo && temAudio(entrada.item) && papel !== "efeito";
+              })
               .map((entrada) => ({
                 bloco:
                   entrada.tipo === "biblioteca"
@@ -550,7 +566,13 @@ export default function VinhetagemPage() {
                     : `patrocinador:${entrada.item.id}`,
                 nome: entrada.item.nome,
                 tipo: entrada.tipo,
+                papel:
+                  entrada.tipo === "biblioteca"
+                    ? (entrada.item.papel ?? inferirPapelPorCategoria(categoria.nome))
+                    : undefined,
               }));
+            const categoriaSoEfeitos =
+              categoria.tipo === "biblioteca" && inferirPapelPorCategoria(categoria.nome) === "efeito";
 
             const aceitaArraste = categoria.tipo !== null;
             const arrastandoAqui = aceitaArraste && categoriaArrastando === chave;
@@ -611,7 +633,7 @@ export default function VinhetagemPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
-                    {itensProgramaveis.length > 0 && (
+                    {itensProgramaveis.length > 0 ? (
                       <button
                         type="button"
                         onClick={() => setItensParaProgramacao(itensProgramaveis)}
@@ -619,7 +641,9 @@ export default function VinhetagemPage() {
                       >
                         Na programação ({itensProgramaveis.length})
                       </button>
-                    )}
+                    ) : categoriaSoEfeitos && itensDaCategoria.length > 0 ? (
+                      <span className="text-[11px] font-mono text-fg/55">Cartwall ao vivo</span>
+                    ) : null}
                     {categoriaId !== null && categoria.tipo && (
                       <>
                         <button
@@ -638,7 +662,7 @@ export default function VinhetagemPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setFormInsercao(novaInsercaoVazia(categoria.tipo!, categoriaId))}
+                          onClick={() => setFormInsercao(novaInsercaoVazia(categoria.tipo!, categoriaId, categoria.nome))}
                           className="text-xs font-medium text-acento-claro hover:text-acento-dim"
                         >
                           + Inserção
@@ -729,9 +753,16 @@ export default function VinhetagemPage() {
                             {tocandoId === entrada.item.id ? <LocufySpin size={14} /> : "▶"}
                           </button>
                           <div className="min-w-0 flex-1">
-                            <p className={`truncate ${entrada.item.ativo ? "text-fg" : "text-fg/65"}`}>
-                              {entrada.item.nome}
-                            </p>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <p className={`truncate ${entrada.item.ativo ? "text-fg" : "text-fg/65"}`}>
+                                {entrada.item.nome}
+                              </p>
+                              {entrada.item.papel && (
+                                <span className="shrink-0 rounded-full bg-fg/5 px-2 py-0.5 font-mono text-[10px] text-fg/65">
+                                  {ROTULO_PAPEL_VINHETA[entrada.item.papel] ?? entrada.item.papel}
+                                </span>
+                              )}
+                            </div>
                             {entrada.item.origem === "auto" && (
                               <p className="text-xs text-fg/65">
                                 {entrada.item.status === "pronta"
@@ -745,7 +776,9 @@ export default function VinhetagemPage() {
                           <span className="shrink-0 font-mono text-xs text-fg/65">
                             {formatarDuracao(entrada.item.duracao_segundos)}
                           </span>
-                          {temAudio(entrada.item) && entrada.item.ativo && (
+                          {temAudio(entrada.item) &&
+                            entrada.item.ativo &&
+                            (entrada.item.papel ?? inferirPapelPorCategoria(categoria.nome)) !== "efeito" && (
                             <button
                               type="button"
                               onClick={() =>
@@ -754,6 +787,7 @@ export default function VinhetagemPage() {
                                     bloco: `vinheta:${entrada.item.id}`,
                                     nome: entrada.item.nome,
                                     tipo: "biblioteca",
+                                    papel: entrada.item.papel ?? inferirPapelPorCategoria(categoria.nome),
                                   },
                                 ])
                               }
@@ -962,7 +996,16 @@ export default function VinhetagemPage() {
                 categorias={categorias}
                 tipo={formInsercao.tipo}
                 value={formInsercao.categoria_id}
-                onChange={(categoria_id) => setFormInsercao({ ...formInsercao, categoria_id })}
+                onChange={(categoria_id) => {
+                  const nomeCat = categorias.find((c) => c.id === categoria_id)?.nome;
+                  setFormInsercao({
+                    ...formInsercao,
+                    categoria_id,
+                    ...(formInsercao.id === null && formInsercao.tipo === "biblioteca"
+                      ? { papel: inferirPapelPorCategoria(nomeCat) }
+                      : {}),
+                  });
+                }}
               />
               <p className="text-xs text-fg/65 mt-1.5">
                 {formInsercao.tipo === "biblioteca" ? "Categorias de biblioteca" : "Categorias de propaganda"} apenas.
@@ -1008,6 +1051,21 @@ export default function VinhetagemPage() {
                         : "Arraste vários arquivos ou clique para criar uma inserção para cada áudio."
                     }
                   />
+                </div>
+                <div>
+                  <label htmlFor="vinhetagem-papel-na-programacao" className={labelClass}>Função na programação</label>
+                  <select
+                    id="vinhetagem-papel-na-programacao"
+                    value={formInsercao.papel}
+                    onChange={(e) => setFormInsercao({ ...formInsercao, papel: e.target.value as PapelVinheta })}
+                    className={inputClass}
+                  >
+                    {PAPEIS_VINHETA_OPCOES.map((opcao) => (
+                      <option key={opcao.value} value={opcao.value}>
+                        {opcao.label} — {opcao.descricao}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label htmlFor="vinhetagem-uso-no-ao-vivo" className={labelClass}>Uso no ao vivo</label>

@@ -344,6 +344,8 @@ class PecasDisponiveis:
 
     vinhetas_abertura: tuple[Peca, ...] = ()
     vinhetas_passagem: tuple[Peca, ...] = ()
+    vinhetas_ida_intervalo: tuple[Peca, ...] = ()
+    vinhetas_volta_intervalo: tuple[Peca, ...] = ()
     patrocinadores: tuple[Peca, ...] = ()
     quadros: tuple[str, ...] = ()
     vinheta_encerramento_s: float = 0.0
@@ -679,7 +681,11 @@ class _Decisao:
         pecas: list[tuple[str, str, object]] = []
         tipo = etapa.tipo_efetivo
         if tipo == "abertura" or (tipo == "manchetes" and etapa.hora == 0):
-            pecas += [(f"{etapa.chave}:vinheta:{v.id}", "vinheta", v) for v in self.pecas.vinhetas_abertura]
+            if self.pecas.vinhetas_abertura:
+                # No máximo 1 vinheta de abertura por edição, rotacionando pela data da ocorrência.
+                indice_ab = self.ocorrencia.data.toordinal() % len(self.pecas.vinhetas_abertura)
+                vinheta_ab = self.pecas.vinhetas_abertura[indice_ab]
+                pecas.append((f"{etapa.chave}:vinheta:{vinheta_ab.id}", "vinheta", vinheta_ab))
             pecas.append((f"{etapa.chave}:fala:abertura", "fala", ("abertura", "abertura", True)))
             if tipo == "manchetes" and self.pecas.tem_fonte_noticia:
                 pecas.append((f"{etapa.chave}:fala:escalada", "fala", ("escalada", "manchetes", False)))
@@ -698,6 +704,20 @@ class _Decisao:
             pecas.append((f"{etapa.chave}:fala:escalada", "fala", ("escalada", "manchetes", False)))
         return pecas
 
+    def _itens_do_intervalo(self, etapa: Etapa) -> list[tuple[str, str, Peca]]:
+        """Peças de um break comercial na ordem: [ida_intervalo], spots, [volta_intervalo]."""
+        itens: list[tuple[str, str, Peca]] = []
+        anteriores = sum(1 for e in self.espelho if e.tipo_efetivo == "intervalo" and e.inicio < etapa.inicio)
+        if self.pecas.vinhetas_ida_intervalo:
+            v_ida = self.pecas.vinhetas_ida_intervalo[anteriores % len(self.pecas.vinhetas_ida_intervalo)]
+            itens.append((f"{etapa.chave}:vinheta_ida:{v_ida.id}", "vinheta", v_ida))
+        for p in self.pecas.patrocinadores:
+            itens.append((f"{etapa.chave}:patrocinador:{p.id}", "patrocinador", p))
+        if self.pecas.vinhetas_volta_intervalo:
+            v_volta = self.pecas.vinhetas_volta_intervalo[anteriores % len(self.pecas.vinhetas_volta_intervalo)]
+            itens.append((f"{etapa.chave}:vinheta_volta:{v_volta.id}", "vinheta", v_volta))
+        return itens
+
     def concluida(self, etapa: Etapa) -> bool:
         if etapa.chave in self.executadas:
             return True
@@ -705,7 +725,7 @@ class _Decisao:
         if modo == "pecas":
             return all(chave in self.executadas for chave, _, _ in self._pecas_da_etapa(etapa))
         if modo == "intervalo":
-            return all(f"{etapa.chave}:patrocinador:{p.id}" in self.executadas for p in self.pecas.patrocinadores)
+            return all(chave in self.executadas for chave, _, _ in self._itens_do_intervalo(etapa))
         return False
 
     def _deslocavel(self, etapa: Etapa) -> bool:
@@ -819,10 +839,11 @@ class _Decisao:
     def _etapa_intervalo(self, indice: int) -> Plano | None:
         etapa = self.espelho[indice]
         espaco = self.espaco(indice, self.compromisso_apos(indice))
-        for peca in self.pecas.patrocinadores:
-            chave = f"{etapa.chave}:patrocinador:{peca.id}"
+        for chave, tipo_item, peca in self._itens_do_intervalo(etapa):
             if chave in self.executadas or peca.duracao_s > espaco + self.cfg.folga_teto_s:
                 continue
+            if tipo_item == "vinheta":
+                return self._plano(indice, "peca", f"vinheta:{peca.id}", chave_estado=chave)
             return self._plano(indice, "intervalo", f"patrocinador:{peca.id}", chave_estado=chave)
         return None
 

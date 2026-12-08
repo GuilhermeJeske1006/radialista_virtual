@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch, ApiError } from "../lib/api";
 import { CategoriaVinheta, normalizarPrograma, Patrocinador, Programa } from "../lib/types";
 import { janelaSegundos } from "../lib/duracaoBloco";
-import { BibliotecaAudioItem } from "../lib/bibliotecaAudio";
+import { BibliotecaAudioItem, ResultadoInsercaoPrograma } from "../lib/bibliotecaAudio";
 import RadialistasProgramaSection from "./RadialistasProgramaSection";
 import RoteiroBlocosEditor from "./RoteiroBlocosEditor";
 import { LocufySpin } from "./LocufyLogo";
@@ -25,7 +25,9 @@ export default function GradeProgramacaoForm({ programaId }: Props) {
   const [categorias, setCategorias] = useState<CategoriaVinheta[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
+  const [reorganizando, setReorganizando] = useState(false);
   const [mensagem, setMensagem] = useState("");
+  const [avisosReorganizacao, setAvisosReorganizacao] = useState<string[]>([]);
   const [erro, setErro] = useState("");
 
   useEffect(() => {
@@ -55,6 +57,7 @@ export default function GradeProgramacaoForm({ programaId }: Props) {
     setSalvando(true);
     setErro("");
     setMensagem("");
+    setAvisosReorganizacao([]);
     try {
       const atualizado = await apiFetch<Programa>(`/config/programas/${programaId}`, {
         method: "PUT",
@@ -66,6 +69,27 @@ export default function GradeProgramacaoForm({ programaId }: Props) {
       setErro(err instanceof ApiError ? err.message : "Erro ao salvar");
     } finally {
       setSalvando(false);
+    }
+  }
+
+  async function reorganizarPorBlocos() {
+    if (!programa) return;
+    setReorganizando(true);
+    setErro("");
+    setMensagem("");
+    setAvisosReorganizacao([]);
+    try {
+      const resultado = await apiFetch<ResultadoInsercaoPrograma>(
+        `/config/programas/${programaId}/reorganizar-blocos`,
+        { method: "POST" }
+      );
+      setPrograma({ ...programa, estrutura_blocos: resultado.estrutura_blocos });
+      setAvisosReorganizacao(resultado.avisos ?? []);
+      setMensagem("Programação reorganizada por blocos no padrão rádio comercial (máximo 1 vinheta por bloco).");
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : "Erro ao reorganizar programação");
+    } finally {
+      setReorganizando(false);
     }
   }
 
@@ -92,6 +116,13 @@ export default function GradeProgramacaoForm({ programaId }: Props) {
 
       {erro && <p className="text-sm text-laranja mb-4">{erro}</p>}
       {mensagem && <p className="text-sm text-ciano mb-4">{mensagem}</p>}
+      {avisosReorganizacao.length > 0 && (
+        <ul className="mb-4 rounded-xl border border-border-strong bg-bg/50 px-3.5 py-2.5 text-xs text-fg/75 space-y-1">
+          {avisosReorganizacao.map((aviso, idx) => (
+            <li key={idx}>• {aviso}</li>
+          ))}
+        </ul>
+      )}
 
       <RoteiroBlocosEditor
         blocos={programa.estrutura_blocos}
@@ -102,14 +133,25 @@ export default function GradeProgramacaoForm({ programaId }: Props) {
         janelaSegundos={janelaSegundos(programa.horario_inicio, programa.horario_fim)}
       />
 
-      <button
-        type="button"
-        onClick={salvar}
-        disabled={salvando}
-        className="mt-4 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-on-brand hover:bg-brand-600 disabled:opacity-60"
-      >
-        {salvando ? "Salvando…" : "Salvar programação"}
-      </button>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={salvar}
+          disabled={salvando || reorganizando}
+          className="rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-on-brand hover:bg-brand-600 disabled:opacity-60"
+        >
+          {salvando ? "Salvando…" : "Salvar programação"}
+        </button>
+        <button
+          type="button"
+          onClick={reorganizarPorBlocos}
+          disabled={salvando || reorganizando}
+          title="Separa vinhetas por blocos (máx. 1 por bloco), coloca extras em rotação e agrupa comerciais em intervalo"
+          className="rounded-xl border border-border-strong px-4 py-2.5 text-sm font-medium text-fg/80 hover:bg-fg/5 disabled:opacity-60"
+        >
+          {reorganizando ? "Reorganizando…" : "Reorganizar por blocos"}
+        </button>
+      </div>
 
       <hr className="border-border my-5" />
       <section>

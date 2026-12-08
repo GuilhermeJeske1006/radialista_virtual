@@ -8,7 +8,7 @@ const FALA_PRESETS = new Set([
   "abertura", "retomada", "identificacao", "comentario", "noticia", "chamada_ouvinte",
   "escalada", "giro", "servico", "plantao", "reporter",
 ]);
-const VINHETA_RE = /^vinheta:\d+$/;
+const VINHETA_RE = /^vinheta:(\d+|abertura|passagem|ida_intervalo|volta_intervalo)$/;
 const PATROCINADOR_RE = /^patrocinador:\d+$/;
 
 export function kindDoBloco(tipo: string): BlocoKind {

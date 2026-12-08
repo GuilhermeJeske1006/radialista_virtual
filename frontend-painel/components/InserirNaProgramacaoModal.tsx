@@ -7,6 +7,8 @@ import { apiFetch, ApiError } from "../lib/api";
 import {
   ItemInsercaoProgramacao,
   ModoInsercaoProgramacao,
+  PapelVinheta,
+  ROTULO_PAPEL_VINHETA,
   ResultadoInsercaoPrograma,
 } from "../lib/bibliotecaAudio";
 import { Programa } from "../lib/types";
@@ -20,9 +22,15 @@ type Props = {
 
 const MODOS: { value: ModoInsercaoProgramacao; label: string; descricao: string }[] = [
   {
+    value: "por_blocos",
+    label: "Separar por blocos — padrão rádio comercial (recomendado)",
+    descricao:
+      "Máximo 1 vinheta por bloco, extras entram em rotação automática, comerciais agrupados em intervalo e efeitos ficam no cartwall.",
+  },
+  {
     value: "intercalar",
-    label: "Intercalar na sequência (recomendado)",
-    descricao: "Distribui os áudios entre músicas e falas sem empilhar dois seguidos.",
+    label: "Intercalar todos na sequência",
+    descricao: "Distribui todos os áudios entre músicas e falas sem empilhar dois seguidos.",
   },
   {
     value: "fim",
@@ -42,6 +50,22 @@ function resumoHorario(programa: Programa): string {
   return inicio && fim ? `${inicio}–${fim}` : "";
 }
 
+function etiquetaItem(item: ItemInsercaoProgramacao): string {
+  if (item.tipo === "propaganda") return "Propaganda";
+  if (item.papel && ROTULO_PAPEL_VINHETA[item.papel]) {
+    return ROTULO_PAPEL_VINHETA[item.papel];
+  }
+  return "Biblioteca";
+}
+
+function formatarPoolTotais(totais?: Record<string, number>): string {
+  if (!totais) return "";
+  return Object.entries(totais)
+    .filter(([, qtd]) => qtd > 0)
+    .map(([papel, qtd]) => `${ROTULO_PAPEL_VINHETA[papel as PapelVinheta] ?? papel}: ${qtd}`)
+    .join(" · ");
+}
+
 export default function InserirNaProgramacaoModal({ open, onClose, itens, onConcluido }: Props) {
   const [programas, setProgramas] = useState<Programa[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -49,15 +73,18 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
   const [erro, setErro] = useState("");
   const [blocosSelecionados, setBlocosSelecionados] = useState<string[]>([]);
   const [programasSelecionados, setProgramasSelecionados] = useState<number[]>([]);
-  const [modo, setModo] = useState<ModoInsercaoProgramacao>("intercalar");
+  const [modo, setModo] = useState<ModoInsercaoProgramacao>("por_blocos");
   const [evitarDuplicados, setEvitarDuplicados] = useState(true);
+  const [previas, setPrevias] = useState<ResultadoInsercaoPrograma[]>([]);
+  const [carregandoPrevia, setCarregandoPrevia] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setErro("");
-    setModo("intercalar");
+    setModo("por_blocos");
     setEvitarDuplicados(true);
     setBlocosSelecionados(itens.map((i) => i.bloco));
+    setPrevias([]);
     setCarregando(true);
     apiFetch<Programa[]>("/config/programas")
       .then((lista) => {
@@ -67,6 +94,43 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
       .catch((err) => setErro(err instanceof ApiError ? err.message : "Erro ao carregar programas"))
       .finally(() => setCarregando(false));
   }, [open, itens]);
+
+  useEffect(() => {
+    if (!open || modo !== "por_blocos" || blocosSelecionados.length === 0 || programasSelecionados.length === 0) {
+      setPrevias([]);
+      setCarregandoPrevia(false);
+      return;
+    }
+
+    let cancelado = false;
+    const timer = window.setTimeout(() => {
+      setCarregandoPrevia(true);
+      apiFetch<ResultadoInsercaoPrograma[]>("/config/programas/inserir-blocos", {
+        method: "POST",
+        body: JSON.stringify({
+          programa_ids: programasSelecionados,
+          blocos: blocosSelecionados,
+          modo: "por_blocos",
+          evitar_duplicados: evitarDuplicados,
+          dry_run: true,
+        }),
+      })
+        .then((res) => {
+          if (!cancelado && Array.isArray(res)) setPrevias(res);
+        })
+        .catch(() => {
+          if (!cancelado) setPrevias([]);
+        })
+        .finally(() => {
+          if (!cancelado) setCarregandoPrevia(false);
+        });
+    }, 150);
+
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, modo, blocosSelecionados, programasSelecionados, evitarDuplicados]);
 
   function alternarBloco(bloco: string) {
     setBlocosSelecionados((atual) =>
@@ -108,9 +172,9 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
       const resumo =
         totalAdicionados > 0
           ? `${totalAdicionados} bloco(s) inserido(s) em ${resultados.length} programa(s)${
-              totalIgnorados > 0 ? ` (${totalIgnorados} já estava(m) na sequência)` : ""
+              totalIgnorados > 0 ? ` (${totalIgnorados} ignorado(s))` : ""
             }.`
-          : `Nenhum bloco novo adicionado — todos já estavam nos ${resultados.length} programa(s) selecionado(s).`;
+          : `Nenhum bloco novo adicionado — todos já estavam nos ${resultados.length} programa(s) selecionado(s) ou são efeitos exclusivos do cartwall.`;
       onConcluido?.(resumo);
       onClose();
     } catch (err) {
@@ -119,13 +183,6 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
       setSalvando(false);
     }
   }
-
-  const temRelogioSelecionado = programas.some(
-    (p) => programasSelecionados.includes(p.id) && p.relogio_hora != null
-  );
-  const temVinhetaSelecionada = itens.some(
-    (i) => i.tipo === "biblioteca" && blocosSelecionados.includes(i.bloco)
-  );
 
   return (
     <Modal
@@ -174,7 +231,7 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
                 />
                 <span className="truncate flex-1">{item.nome}</span>
                 <span className="shrink-0 rounded-full bg-fg/5 px-2 py-0.5 font-mono text-[10px] uppercase text-fg/65">
-                  {item.tipo === "biblioteca" ? "Biblioteca" : "Propaganda"}
+                  {etiquetaItem(item)}
                 </span>
               </label>
             ))}
@@ -225,12 +282,6 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
               ))}
             </div>
           )}
-          {temRelogioSelecionado && temVinhetaSelecionada && (
-            <p className="mt-2 text-xs text-fg/65">
-              Nota: em programas com Relógio da hora ativo, propagandas entram nos intervalos e vinhetas sem papel
-              permanecem disponíveis no cartwall do Ao Vivo.
-            </p>
-          )}
         </div>
 
         <div>
@@ -261,13 +312,82 @@ export default function InserirNaProgramacaoModal({ open, onClose, itens, onConc
           </div>
         </div>
 
+        {modo === "por_blocos" && programasSelecionados.length > 0 && blocosSelecionados.length > 0 && (
+          <div
+            data-testid="previa-por-blocos"
+            className="rounded-xl border border-acento-claro/30 bg-acento/5 p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-mono font-semibold uppercase tracking-wide text-acento-claro">
+                Prévia da estrutura por blocos
+              </p>
+              {carregandoPrevia && (
+                <span className="inline-flex items-center gap-1 text-xs text-fg/65">
+                  <LocufySpin size={12} /> Calculando…
+                </span>
+              )}
+            </div>
+            {previas.length > 0 && (
+              <div className="space-y-2.5 max-h-48 overflow-y-auto">
+                {previas.map((previa) => {
+                  const resumoPool = formatarPoolTotais(previa.pool_totais);
+                  return (
+                    <div
+                      key={previa.programa_id}
+                      className="rounded-lg border border-border bg-bg/70 px-3 py-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-fg truncate">{previa.nome}</span>
+                        {previa.usa_relogio && (
+                          <span className="shrink-0 rounded-full bg-acento/10 px-2 py-0.5 font-mono text-[10px] text-acento-claro">
+                            Rotação do Relógio
+                          </span>
+                        )}
+                      </div>
+                      {!previa.usa_relogio && previa.blocos_resumo && previa.blocos_resumo.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {previa.blocos_resumo.map((seg, idx) => (
+                            <span
+                              key={`${seg.rotulo}-${idx}`}
+                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] border ${
+                                seg.tipo === "break"
+                                  ? "border-ciano/40 bg-ciano/10 text-ciano"
+                                  : "border-border-strong bg-bg text-fg/75"
+                              }`}
+                            >
+                              {seg.rotulo} ({seg.itens.length}
+                              {seg.tipo === "bloco" ? ` · ${seg.vinhetas_count} vinheta` : ""})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {resumoPool && (
+                        <p className="text-[11px] text-fg/70">
+                          Rotação ativa: <span className="font-medium text-fg">{resumoPool}</span>
+                        </p>
+                      )}
+                      {previa.avisos && previa.avisos.length > 0 && (
+                        <ul className="space-y-0.5 text-[11px] text-fg/65">
+                          {previa.avisos.map((aviso, idx) => (
+                            <li key={idx}>• {aviso}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <label className="flex items-center gap-2 text-sm text-fg/80 cursor-pointer">
           <input
             type="checkbox"
             checked={evitarDuplicados}
             onChange={(e) => setEvitarDuplicados(e.target.checked)}
           />
-          Evitar duplicados (pular áudios que já estão na sequência do programa)
+          Evitar duplicados (pular áudios que já estão na programação ou na rotação)
         </label>
       </form>
     </Modal>

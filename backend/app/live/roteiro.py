@@ -21,6 +21,7 @@ from app.live.prompts import _CATEGORIAS_NOTICIA_LIKE
 from app.live.relogio import ConfigRelogio, Plano, duracao_musica_s, marcar_ultima_musica
 from app.models.canal_whatsapp import BlocoReproduzido
 from app.models.fila_ao_vivo import FilaAoVivo
+from app.vinhetas.rotacao import selecionar_vinheta_rotacao
 
 logger = logging.getLogger("radialista.live")
 
@@ -37,7 +38,8 @@ def _uma_vez(funcao):
     return chamar
 
 _PATROCINADOR_RE = re.compile(r"^patrocinador:(\d+)$")
-_VINHETA_RE = re.compile(r"^vinheta:(\d+)$")
+_VINHETA_RE = re.compile(r"^vinheta:(\d+|abertura|passagem|ida_intervalo|volta_intervalo)$")
+_VINHETA_SLOT_RE = re.compile(r"^vinheta:(abertura|passagem|ida_intervalo|volta_intervalo)$")
 
 # Quantos minutos antes do horario_fim do programa a fala vira encerramento
 # em vez de seguir o roteiro normal.
@@ -128,13 +130,13 @@ def vinheta_permitida_no_momento(vinheta: Any, historico: list[str], total_falas
     fluxo dedicado de encerramento no router.
     """
     papel = getattr(vinheta, "papel", None)
-    if papel == "encerramento":
+    if papel in ("encerramento", "efeito"):
         return False
     if papel == "abertura":
         if not historico and total_falas == 0:
             return True
         return total_falas == 1 and len(historico) == 1 and historico[0].startswith("abertura:")
-    if papel == "passagem":
+    if papel in ("passagem", "ida_intervalo", "volta_intervalo"):
         return bool(historico) or total_falas > 0
     return True
 
@@ -175,7 +177,23 @@ def _chamadas_esgotadas(entrada: EntradaEmissao) -> bool:
 
 
 def _vinheta_disponivel(entrada: EntradaEmissao, portas: PortasEmissao, rotulo: str,
-                        ultima_categoria: str | None):
+                        ultima_categoria: str | None, *, bloquear_consecutiva: bool = False):
+    if bloquear_consecutiva and ultima_categoria == "vinheta":
+        return None
+    slot = _VINHETA_SLOT_RE.match(rotulo.strip())
+    if slot is not None:
+        papel = slot.group(1)
+        return selecionar_vinheta_rotacao(
+            entrada.db,
+            entrada.account.id,
+            entrada.programa.id,
+            papel,
+            filtro=lambda v: (
+                vinheta_permitida_no_momento(v, entrada.dados.historico, entrada.total_falas)
+                and not vinheta_bloqueada_pela_natureza(v, ultima_categoria)
+            ),
+            passo_fallback=entrada.total_falas,
+        )
     vinheta = portas.buscar_vinheta_ativa(entrada.db, entrada.account, rotulo)
     if (vinheta is not None and (vinheta.audio_path or (vinheta.texto or "").strip())
             and vinheta_permitida_no_momento(vinheta, entrada.dados.historico, entrada.total_falas)
@@ -279,7 +297,9 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao, *,
     # Redis). Conteudo fixo -- sem LLM. Vinheta desativada/sem conteudo pula pro proximo bloco do roteiro.
     passos_roteiro = 1
     while _VINHETA_RE.match(tipo):
-        vinheta = _vinheta_disponivel(entrada, portas, tipo, ultima_categoria)
+        vinheta = _vinheta_disponivel(
+            entrada, portas, tipo, ultima_categoria, bloquear_consecutiva=(plano is None)
+        )
         if vinheta is not None:
             return DecisaoBloco(tipo="vinheta", categoria="vinheta", passos_roteiro=passos_roteiro, vinheta=vinheta,
                                 **comum)

@@ -70,6 +70,7 @@ export type CamposFormVinheta = {
   ordem: number;
   ativo: boolean;
   uso: UsoVinheta;
+  papel?: PapelVinheta | null;
   arquivo: File | null;
 };
 
@@ -83,19 +84,21 @@ export function dadosFormVinheta(campos: CamposFormVinheta, criando: boolean): F
   dados.set("ordem", String(campos.ordem));
   dados.set("ativo", String(campos.ativo));
   dados.set("uso", campos.uso);
+  if (campos.papel) dados.set("papel", campos.papel);
   if (campos.arquivo) dados.set(criando ? "arquivos" : "arquivo", campos.arquivo);
   return dados;
 }
 
 export function dadosFormVinhetaLote(
   arquivos: File[],
-  opcoes: { categoria_id: number | null; cor?: string; uso?: UsoVinheta; nome?: string }
+  opcoes: { categoria_id: number | null; cor?: string; uso?: UsoVinheta; papel?: PapelVinheta | null; nome?: string }
 ): FormData {
   const dados = new FormData();
   if (opcoes.nome && arquivos.length === 1) dados.set("nome", opcoes.nome);
   if (opcoes.categoria_id !== null) dados.set("categoria_id", String(opcoes.categoria_id));
   if (opcoes.cor) dados.set("cor", opcoes.cor);
   dados.set("uso", opcoes.uso ?? "generica");
+  if (opcoes.papel) dados.set("papel", opcoes.papel);
   for (const arquivo of arquivos) {
     dados.append("arquivos", arquivo);
   }
@@ -111,23 +114,114 @@ export function dadosFormPatrocinadoresLote(arquivos: File[], categoria_id: numb
   return dados;
 }
 
-export type ModoInsercaoProgramacao = "intercalar" | "fim" | "inicio";
+export type ModoInsercaoProgramacao = "por_blocos" | "intercalar" | "fim" | "inicio";
 
 export type ItemInsercaoProgramacao = {
   bloco: string;
   nome: string;
   tipo: "biblioteca" | "propaganda";
+  papel?: PapelVinheta | null;
+};
+
+export type BlocoResumoEstrutura = {
+  tipo: "abertura" | "bloco" | "break" | string;
+  rotulo: string;
+  itens: string[];
+  vinhetas_count: number;
 };
 
 export type ResultadoInsercaoPrograma = {
   programa_id: number;
   nome: string;
+  usa_relogio?: boolean;
   adicionados: string[];
   ignorados: string[];
   estrutura_blocos: string[];
+  pool_adicionados?: Record<string, number[]>;
+  pool_totais?: Record<string, number>;
+  blocos_resumo?: BlocoResumoEstrutura[];
+  avisos?: string[];
 };
 
-export type PapelVinheta = "abertura" | "passagem" | "encerramento";
+export type VinhetaPoolItem = {
+  biblioteca_audio_id: number;
+  nome: string;
+  papel: PapelVinheta;
+  origem: "auto" | "manual";
+  uso: UsoVinheta;
+  duracao_segundos: number | null;
+  ativo: boolean;
+  tem_audio: boolean;
+  no_pool_manual: boolean;
+  ordem: number;
+};
+
+export type PapelVinheta =
+  | "abertura"
+  | "passagem"
+  | "ida_intervalo"
+  | "volta_intervalo"
+  | "encerramento"
+  | "efeito";
+
+export const PAPEIS_VINHETA_OPCOES: { value: PapelVinheta; label: string; descricao: string }[] = [
+  { value: "passagem", label: "Passagem (sweeper / ID)", descricao: "Identificação curta entre blocos (máx. 1 por bloco)." },
+  { value: "abertura", label: "Abertura", descricao: "Toca uma única vez na abertura do programa." },
+  { value: "ida_intervalo", label: "Ida de intervalo", descricao: "Anuncia a saída para o break comercial." },
+  { value: "volta_intervalo", label: "Volta de intervalo", descricao: "Retoma o programa logo após o break comercial." },
+  { value: "encerramento", label: "Encerramento", descricao: "Toca uma única vez depois da fala final (fora do loop)." },
+  { value: "efeito", label: "Efeito sonoro (só cartwall)", descricao: "Disparo manual no Ao Vivo; não entra na grade automática." },
+];
+
+export const ROTULO_PAPEL_VINHETA: Record<PapelVinheta, string> = {
+  abertura: "Abertura",
+  passagem: "Passagem",
+  ida_intervalo: "Ida de intervalo",
+  volta_intervalo: "Volta de intervalo",
+  encerramento: "Encerramento",
+  efeito: "Efeito",
+};
+
+export function inferirPapelPorCategoria(nomeCategoria: string | null | undefined): PapelVinheta {
+  if (!nomeCategoria || !nomeCategoria.trim()) return "passagem";
+  const normalizado = nomeCategoria
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+  if (normalizado.includes("efeito") || normalizado.includes("sfx") || normalizado.includes("cartwall")) {
+    return "efeito";
+  }
+  if (normalizado.includes("abertura") || normalizado.includes("vinhetao")) {
+    return "abertura";
+  }
+  if (
+    normalizado.includes("encerramento") ||
+    normalizado.includes("fechamento") ||
+    normalizado.includes("despedida")
+  ) {
+    return "encerramento";
+  }
+  if (
+    (normalizado.includes("ida") && (normalizado.includes("intervalo") || normalizado.includes("break"))) ||
+    normalizado.includes("entrada de intervalo") ||
+    normalizado.includes("entrada de break") ||
+    normalizado.includes("saida de bloco")
+  ) {
+    return "ida_intervalo";
+  }
+  if (
+    ((normalizado.includes("volta") || normalizado.includes("retorno")) &&
+      (normalizado.includes("intervalo") || normalizado.includes("break"))) ||
+    normalizado.includes("saida de intervalo") ||
+    normalizado.includes("saida de break")
+  ) {
+    return "volta_intervalo";
+  }
+  return "passagem";
+}
+
 export type StatusVinheta = "pendente" | "gerando" | "pronta" | "erro";
 
 // Vinheta de programa como sai de GET /vinhetas (backend app/vinhetas/router.py).

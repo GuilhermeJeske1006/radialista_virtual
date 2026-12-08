@@ -279,3 +279,58 @@ def test_lote_com_um_arquivo_invalido_nao_grava_nenhum(client, account, auth_hea
     assert resposta.status_code == 400
     assert client.get("/biblioteca-audio", headers=auth_headers(account.id)).json() == []
     assert list(tmp_path.rglob("*.mp3")) == []
+
+
+def test_papel_inferido_automaticamente_pela_categoria_e_editavel(client, account, auth_headers):
+    headers = auth_headers(account.id)
+    cat_abertura = client.post("/categorias-vinheta", json={"nome": "Abertura"}, headers=headers).json()
+    cat_efeitos = client.post("/categorias-vinheta", json={"nome": "Efeitos Sonoros"}, headers=headers).json()
+    cat_enc = client.post("/categorias-vinheta", json={"nome": "Encerramento"}, headers=headers).json()
+
+    v_ab = client.post(
+        "/biblioteca-audio",
+        data={"categoria_id": str(cat_abertura["id"])},
+        files=[("arquivos", ("ab.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg"))],
+        headers=headers,
+    ).json()[0]
+    assert v_ab["papel"] == "abertura"
+
+    v_ef = client.post(
+        "/biblioteca-audio",
+        data={"categoria_id": str(cat_efeitos["id"])},
+        files=[("arquivos", ("buzina.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg"))],
+        headers=headers,
+    ).json()[0]
+    assert v_ef["papel"] == "efeito"
+
+    v_enc = client.post(
+        "/biblioteca-audio",
+        data={"categoria_id": str(cat_enc["id"])},
+        files=[("arquivos", ("fim.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg"))],
+        headers=headers,
+    ).json()[0]
+    assert v_enc["papel"] == "encerramento"
+
+    # Papel explícito sobrescreve inferência e PUT sem papel preserva valor atual.
+    v_ida = client.post(
+        "/biblioteca-audio",
+        data={"categoria_id": str(cat_abertura["id"]), "papel": "ida_intervalo"},
+        files=[("arquivos", ("ida.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg"))],
+        headers=headers,
+    ).json()[0]
+    assert v_ida["papel"] == "ida_intervalo"
+
+    atualizado = client.put(
+        f"/biblioteca-audio/{v_ida['id']}",
+        data={"nome": "Ida renomeada"},
+        headers=headers,
+    )
+    assert atualizado.status_code == 200
+    assert atualizado.json()["papel"] == "ida_intervalo"
+
+    invalido = client.put(
+        f"/biblioteca-audio/{v_ida['id']}",
+        data={"nome": "Ida", "papel": "inexistente"},
+        headers=headers,
+    )
+    assert invalido.status_code == 400

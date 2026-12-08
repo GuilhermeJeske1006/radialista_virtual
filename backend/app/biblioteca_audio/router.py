@@ -14,6 +14,7 @@ from app.models.account import Account
 from app.models.biblioteca_audio import BibliotecaAudioItem
 from app.models.categoria_vinheta import CategoriaVinheta
 from app.storage import get_storage
+from app.vinhetas.politica import PAPEIS_VINHETA, inferir_papel_por_categoria
 from app.vinhetas.servico import excluir_vinhetas
 
 logger = logging.getLogger("radialista.biblioteca_audio")
@@ -62,13 +63,22 @@ def _buscar_item(db: Session, account: Account, item_id: int) -> BibliotecaAudio
     return item
 
 
-def _validar_categoria(db: Session, account: Account, categoria_id: int | None) -> int | None:
+def _buscar_categoria(db: Session, account: Account, categoria_id: int | None) -> CategoriaVinheta | None:
     if categoria_id is None:
         return None
     categoria = db.query(CategoriaVinheta).filter_by(id=categoria_id, account_id=account.id).first()
     if categoria is None or categoria.tipo != "biblioteca":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Categoria invalida")
-    return categoria_id
+    return categoria
+
+
+def _validar_papel(papel: str | None) -> str | None:
+    if papel is None or not papel.strip():
+        return None
+    limpo = papel.strip().lower()
+    if limpo not in PAPEIS_VINHETA:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Papel de vinheta invalido")
+    return limpo
 
 
 def _duracao_segundos(conteudo: bytes) -> int | None:
@@ -146,6 +156,7 @@ async def criar_item(
     categoria_id: int | None = Form(None),
     cor: str | None = Form(None),
     uso: str = Form("generica"),
+    papel: str | None = Form(None),
     arquivos: list[UploadFile] = File(...),
     account: Account = Depends(get_current_account),
     db: Session = Depends(get_db),
@@ -155,7 +166,11 @@ async def criar_item(
     if uso not in USOS_VALIDOS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uso invalido")
 
-    categoria_valida = _validar_categoria(db, account, categoria_id)
+    categoria = _buscar_categoria(db, account, categoria_id)
+    categoria_valida = categoria.id if categoria else None
+    papel_valido = _validar_papel(papel)
+    if papel_valido is None and categoria is not None:
+        papel_valido = inferir_papel_por_categoria(categoria.nome)
     usar_nome_informado = bool(nome) and len(arquivos) == 1
 
     # Valida todos os arquivos antes de gravar no storage para nao deixar orfaos em falha parcial.
@@ -165,7 +180,12 @@ async def criar_item(
     for extensao, conteudo, nome_original in validados:
         nome_item = nome if usar_nome_informado else (Path(nome_original).stem or "Sem nome")
         item = BibliotecaAudioItem(
-            account_id=account.id, nome=nome_item, categoria_id=categoria_valida, cor=cor or None, uso=uso
+            account_id=account.id,
+            nome=nome_item,
+            categoria_id=categoria_valida,
+            cor=cor or None,
+            uso=uso,
+            papel=papel_valido,
         )
         item.audio_path, item.audio_nome_original, item.duracao_segundos = _gravar_audio_validado(
             extensao, conteudo, nome_original, account.id
@@ -192,6 +212,8 @@ async def atualizar_item(
     ativo: bool = Form(True),
     # Sem o campo, mantém o uso gravado: um save que não conhece `uso` não pode desfazer a marcação de promoção.
     uso: str | None = Form(None),
+    # Mesmo princípio para `papel`: omitir preserva o valor atual; informar atualiza.
+    papel: str | None = Form(None),
     arquivo: UploadFile | None = File(None),
     account: Account = Depends(get_current_account),
     db: Session = Depends(get_db),
@@ -199,14 +221,18 @@ async def atualizar_item(
     item = _buscar_item(db, account, item_id)
     if uso is not None and uso not in USOS_VALIDOS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uso invalido")
+    papel_valido = _validar_papel(papel) if papel is not None else None
 
+    categoria = _buscar_categoria(db, account, categoria_id)
     item.nome = nome
-    item.categoria_id = _validar_categoria(db, account, categoria_id)
+    item.categoria_id = categoria.id if categoria else None
     item.cor = cor or None
     item.ordem = ordem
     item.ativo = ativo
     if uso is not None:
         item.uso = uso
+    if papel is not None:
+        item.papel = papel_valido
 
     if arquivo is not None:
         _remover_audio(item.audio_path)

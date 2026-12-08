@@ -21,6 +21,7 @@ from app.models.account import Account
 from app.models.biblioteca_audio import BibliotecaAudioItem
 from app.models.categoria_vinheta import CategoriaVinheta
 from app.models.programa import Programa
+from app.models.programa_vinheta import ProgramaVinheta
 from app.models.radio_config import RadioConfig
 from app.models.trilha_vinheta import TrilhaVinheta
 from app.storage import get_storage
@@ -30,6 +31,7 @@ from app.tts.profiles import parametros_sintese
 from app.vinhetas import audio
 from app.vinhetas.estrutura import inserir_vinhetas_na_estrutura, remover_vinhetas_das_estruturas
 from app.vinhetas.gerador import NOMES_PAPEL, PAPEIS, gerar_textos_vinhetas
+from app.vinhetas.rotacao import selecionar_vinheta_encerramento
 from app.vinhetas.trilha import excluir_trilha, obter_trilha_programa
 
 logger = logging.getLogger("radialista.vinhetas")
@@ -58,12 +60,8 @@ def vinhetas_auto_do_programa(db: Session, account_id: int, programa_id: int) ->
 
 
 def vinheta_encerramento(db: Session, account_id: int, programa_id: int) -> BibliotecaAudioItem | None:
-    return (
-        db.query(BibliotecaAudioItem)
-        .filter_by(account_id=account_id, programa_id=programa_id, papel="encerramento", ativo=True)
-        .order_by(BibliotecaAudioItem.id.desc())
-        .first()
-    )
+    """Devolve 1 vinheta ativa de encerramento (pool manual + automática do programa em rotação)."""
+    return selecionar_vinheta_encerramento(db, account_id, programa_id)
 
 
 def _categorias_por_papel(db: Session, account_id: int) -> dict[str, int]:
@@ -80,8 +78,13 @@ def _remover_arquivos(item: BibliotecaAudioItem) -> None:
 
 
 def excluir_vinhetas(db: Session, account_id: int, itens: list[BibliotecaAudioItem]) -> None:
-    """Remove arquivos, tira da estrutura_blocos de toda a conta e apaga as linhas (sem commit)."""
-    remover_vinhetas_das_estruturas(db, account_id, [item.id for item in itens])
+    """Remove arquivos, tira da estrutura_blocos e dos pools de toda a conta e apaga as linhas (sem commit)."""
+    ids = [item.id for item in itens if item.id is not None]
+    remover_vinhetas_das_estruturas(db, account_id, ids)
+    if ids:
+        db.query(ProgramaVinheta).filter(ProgramaVinheta.biblioteca_audio_id.in_(ids)).delete(
+            synchronize_session=False
+        )
     for item in itens:
         _remover_arquivos(item)
         db.delete(item)
@@ -345,8 +348,9 @@ def processar_vinhetas(
 
 
 def excluir_dados_do_programa(db: Session, account_id: int, programa_id: int) -> None:
-    """Ao excluir um programa: apaga as vinhetas automaticas e as trilhas dele (com arquivos).
+    """Ao excluir um programa: apaga as vinhetas automaticas, os vínculos de pool e as trilhas dele (com arquivos).
     Vinheta manual ligada ao programa sobrevive como avulsa. Sem commit."""
+    db.query(ProgramaVinheta).filter_by(programa_id=programa_id).delete(synchronize_session=False)
     excluir_vinhetas(db, account_id, vinhetas_auto_do_programa(db, account_id, programa_id))
     db.query(BibliotecaAudioItem).filter_by(account_id=account_id, programa_id=programa_id).update(
         {"programa_id": None, "trilha_id": None}

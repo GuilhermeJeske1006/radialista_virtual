@@ -3,19 +3,25 @@
 import { useEffect, useRef, useState } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import { apiFetch, apiFetchBlob, apiFetchForm, ApiError } from "../lib/api";
-import { formatarDuracao, OrigemTrilha, PapelVinheta, Vinheta } from "../lib/bibliotecaAudio";
+import {
+  formatarDuracao,
+  OrigemTrilha,
+  PapelVinheta,
+  ROTULO_PAPEL_VINHETA,
+  Vinheta,
+  VinhetaPoolItem,
+} from "../lib/bibliotecaAudio";
 import { LocufySpin } from "./LocufyLogo";
 
-const PAPEL_LABEL: Record<PapelVinheta, string> = {
-  abertura: "Abertura",
-  passagem: "Passagem",
-  encerramento: "Encerramento",
-};
+const PAPEL_LABEL: Record<PapelVinheta, string> = ROTULO_PAPEL_VINHETA;
 
 const PAPEL_DICA: Record<PapelVinheta, string> = {
-  abertura: "Toca no início do roteiro e a cada volta dele.",
-  passagem: "Identificação curta no meio do roteiro.",
+  abertura: "Toca uma única vez na abertura do programa.",
+  passagem: "Identificação curta entre blocos (máximo 1 por bloco).",
+  ida_intervalo: "Anuncia a saída para o intervalo comercial.",
+  volta_intervalo: "Retoma o programa logo após o intervalo comercial.",
   encerramento: "Toca logo depois da fala de encerramento.",
+  efeito: "Disparo manual no cartwall do Ao Vivo.",
 };
 
 const TRILHA_LABEL: Record<OrigemTrilha, string> = {
@@ -63,6 +69,7 @@ type Props = {
 // audio ainda esta rodando: polling ate' todas saírem desse estado.
 export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }: Props) {
   const [vinhetas, setVinhetas] = useState<Vinheta[] | null>(null);
+  const [poolManual, setPoolManual] = useState<VinhetaPoolItem[]>([]);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -89,6 +96,12 @@ export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }
     });
   }
 
+  function carregarPool() {
+    return apiFetch<VinhetaPoolItem[]>(`/config/programas/${programaId}/vinhetas-pool`)
+      .then((lista) => setPoolManual(Array.isArray(lista) ? lista.filter((item) => item.no_pool_manual) : []))
+      .catch(() => setPoolManual([]));
+  }
+
   function carregar() {
     return apiFetch<Vinheta[]>(`/vinhetas?programa_id=${programaId}`)
       .then((lista) => aplicar(lista.filter((v) => v.origem === "auto")))
@@ -98,6 +111,7 @@ export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }
   useEffect(() => {
     setAviso(consumirAvisoVinhetas(programaId));
     carregar();
+    carregarPool();
     apiFetch<Record<string, number>>("/trilhas/estilos")
       .then((estilos) => setBancoDisponivel(Object.values(estilos).some((n) => n > 0)))
       .catch(() => setBancoDisponivel(false));
@@ -193,6 +207,21 @@ export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }
     return executar("inserir", async () => {
       await apiFetch<string[]>(`/programas/${programaId}/vinhetas/inserir`, { method: "POST" });
       onEstruturaMudou?.();
+    });
+  }
+
+  function reorganizarPorBlocos() {
+    return executar("reorganizar", async () => {
+      await apiFetch(`/config/programas/${programaId}/reorganizar-blocos`, { method: "POST" });
+      await carregarPool();
+      onEstruturaMudou?.();
+    });
+  }
+
+  function removerDoPool(bibliotecaAudioId: number) {
+    return executar(`pool-${bibliotecaAudioId}`, async () => {
+      await apiFetch(`/config/programas/${programaId}/vinhetas-pool/${bibliotecaAudioId}`, { method: "DELETE" });
+      setPoolManual((atual) => atual.filter((item) => item.biblioteca_audio_id !== bibliotecaAudioId));
     });
   }
 
@@ -335,6 +364,42 @@ export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }
         })}
       </div>
 
+      {poolManual.length > 0 && (
+        <div className="rounded-xl border border-border-strong bg-bg/40 p-3 space-y-2">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-wide text-acento-claro">
+              Vinhetas importadas em rotação ({poolManual.length})
+            </p>
+            <p className="text-xs text-fg/65 mt-0.5">
+              Alternam automaticamente com as vinhetas do programa pelo papel editorial (máximo 1 por bloco).
+            </p>
+          </div>
+          <ul className="space-y-1.5">
+            {poolManual.map((item) => (
+              <li
+                key={`${item.biblioteca_audio_id}-${item.papel}`}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs"
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className="truncate font-medium text-fg">{item.nome}</span>
+                  <span className="shrink-0 rounded-full bg-fg/5 px-2 py-0.5 font-mono text-[10px] text-fg/65">
+                    {PAPEL_LABEL[item.papel] ?? item.papel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removerDoPool(item.biblioteca_audio_id)}
+                  disabled={ocupado === `pool-${item.biblioteca_audio_id}`}
+                  className="shrink-0 text-laranja hover:text-laranja/80 disabled:opacity-50"
+                >
+                  Remover da rotação
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -373,6 +438,15 @@ export default function VinhetasProgramaSection({ programaId, onEstruturaMudou }
             </button>
             <button type="button" onClick={recolocarNaProgramacao} disabled={!!ocupado} className={botaoSecundario}>
               Colocar na programação
+            </button>
+            <button
+              type="button"
+              onClick={reorganizarPorBlocos}
+              disabled={!!ocupado}
+              title="Separa vinhetas já inseridas em blocos (máx. 1 por bloco) e ativa a rotação"
+              className={botaoSecundario}
+            >
+              {ocupado === "reorganizar" ? "Reorganizando…" : "Reorganizar por blocos"}
             </button>
           </>
         )}

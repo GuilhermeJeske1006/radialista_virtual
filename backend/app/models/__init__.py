@@ -21,6 +21,7 @@ from app.models.password_reset_token import PasswordResetToken
 from app.models.patrocinador import Patrocinador
 from app.models.programa import Programa
 from app.models.programa_radialista import ProgramaRadialista
+from app.models.programa_vinheta import ProgramaVinheta
 from app.models.promessa_no_ar import PromessaNoAr
 from app.models.as_run_evento import AsRunEvento
 from app.models.fala_em_revisao import FalaEmRevisao
@@ -48,6 +49,7 @@ __all__ = [
     "FilaAoVivo",
     "Programa",
     "ProgramaRadialista",
+    "ProgramaVinheta",
     "PromessaNoAr",
     "AsRunEvento",
     "FalaEmRevisao",

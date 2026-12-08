@@ -93,4 +93,27 @@ describe("GradeProgramacaoForm", () => {
     await renderComPrograma({ programa: programaFixture({ estrutura_blocos: [] }) });
     expect(screen.getByText("Elenco do programa")).toBeInTheDocument();
   });
+
+  it("reorganiza a programação por blocos chamando POST /reorganizar-blocos", async () => {
+    await renderComPrograma({
+      programa: programaFixture({ estrutura_blocos: ["abertura", "vinheta:1", "vinheta:2", "musica"] }),
+    });
+    apiFetchMock.mockResolvedValueOnce({
+      programa_id: 5,
+      nome: "Teste",
+      adicionados: ["vinheta:1", "vinheta:2"],
+      ignorados: [],
+      estrutura_blocos: ["abertura", "musica", "vinheta:passagem"],
+      avisos: ["Passagem: 2 vinhetas em rotação distribuídas em 1 bloco(s) (máximo 1 vinheta por bloco)."],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Reorganizar por blocos" }));
+
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      "/config/programas/5/reorganizar-blocos",
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(await screen.findByText(/Programação reorganizada por blocos/)).toBeInTheDocument();
+    expect(screen.getByText("Vinheta: Passagem (rotação)")).toBeInTheDocument();
+  });
 });
