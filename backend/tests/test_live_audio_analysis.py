@@ -524,3 +524,20 @@ def test_cortes_guarda_e_le_o_tipo_do_final_no_cache(monkeypatch):
     assert aa.obter_tipo_final("v", 200) == "fade"
     guardado["cache:musica_cortes:antigo"] = '{"inicio": 0, "fim": 190}'
     assert aa.obter_tipo_final("antigo", 200) is None
+
+
+@pytest.mark.parametrize("fim_do_video, esperado", [
+    (np.zeros(0), None),
+    # pausa e o canto volta: não é o fim
+    (np.concatenate([np.zeros(int(3 * SR)), _musica(8.0, 0.1 * 10 ** (-22 / 20), semente=2)]), None),
+    (np.zeros(int(6 * SR)), 205),
+])
+def test_coda_cantada_baixinho_so_perde_o_silencio_final(monkeypatch, fim_do_video, esperado):
+    # 25 s estáveis 22 dB abaixo do nível da faixa: a regra de cauda longa cortaria o fim cantado
+    faixa = np.concatenate([_musica(180.0), _musica(25.0, 0.1 * 10 ** (-22 / 20), semente=1), fim_do_video])
+    monkeypatch.setattr(aa, "_url_audio_direta", lambda _: "url")
+    monkeypatch.setattr(aa, "_decodificar", lambda *a, **k: faixa)
+
+    cortes = aa._analisar("v", len(faixa) // SR)
+
+    assert (cortes.fim, cortes.tipo_final) == (esperado, "coda")

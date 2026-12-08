@@ -166,7 +166,6 @@
 {"video_id": "5pF1HVXHJh0", "duracao": 227, "inicio": 0, "fim": null, "tipo_final": "seco"}
 {"video_id": "m73Gs1NvwNk", "duracao": 264, "inicio": 0, "fim": 260, "tipo_final": "fade"}
 {"video_id": "SSkDfGa9Bnw", "duracao": 222, "inicio": 0, "fim": 215, "tipo_final": "fade"}
-{"video_id": "is6gtilerPk", "duracao": 201, "inicio": 0, "fim": null, "tipo_final": "seco"}
 {"video_id": "yYr1mCQZVDg", "duracao": 333, "inicio": 0, "fim": 321, "tipo_final": "fade"}
 {"video_id": "TMSlTQmDLx4", "duracao": 229, "inicio": 0, "fim": null, "tipo_final": "seco"}
 {"video_id": "nyNU3Ub6GTQ", "duracao": 308, "inicio": 0, "fim": 302, "tipo_final": "fade"}
@@ -186,7 +185,7 @@
 {"video_id": "-G8KmNF-xc4", "duracao": 286, "inicio": 0, "fim": 278, "tipo_final": "fade"}
 {"video_id": "D6I9MD7IExY", "duracao": 296, "inicio": 0, "fim": 290, "tipo_final": "coda"}
 {"video_id": "Izx6DQUrsag", "duracao": 355, "inicio": 0, "fim": 351, "tipo_final": "seco"}
-{"video_id": "IhOADfLVNV8", "duracao": 187, "inicio": 0, "fim": 184, "tipo_final": "coda"}
+{"video_id": "IhOADfLVNV8", "duracao": 187, "inicio": 0, "fim": 183, "tipo_final": "coda"}
 {"video_id": "nbwn21TU4ec", "duracao": 249, "inicio": 0, "fim": 227, "tipo_final": "fade"}
 {"video_id": "nsI2BdCmoCA", "duracao": 226, "inicio": 0, "fim": 221, "tipo_final": "seco"}
 {"video_id": "8CggOkExsyk", "duracao": 178, "inicio": 0, "fim": null, "tipo_final": "seco"}
@@ -211,7 +210,7 @@
 {"video_id": "F_-ZuVy76yg", "duracao": 309, "inicio": 0, "fim": 304, "tipo_final": "fade"}
 {"video_id": "o9OUSh_ADJ0", "duracao": 237, "inicio": 0, "fim": 233, "tipo_final": "seco"}
 {"video_id": "0HB0giSCuFA", "duracao": 270, "inicio": 0, "fim": 256, "tipo_final": "fade"}
-{"video_id": "f5RDm2FJm7s", "duracao": 249, "inicio": 0, "fim": 243, "tipo_final": "coda"}
+{"video_id": "f5RDm2FJm7s", "duracao": 249, "inicio": 0, "fim": 240, "tipo_final": "fade"}
 {"video_id": "I9B-ixt3YpM", "duracao": 267, "inicio": 0, "fim": 251, "tipo_final": "fade"}
 {"video_id": "VYqboUNdbMU", "duracao": 292, "inicio": 0, "fim": 282, "tipo_final": "fade"}
 {"video_id": "DsQtMK4P9Rg", "duracao": 304, "inicio": 0, "fim": 299, "tipo_final": "fade"}
@@ -240,7 +239,7 @@
 {"video_id": "h8N_XCwFdY8", "duracao": 303, "inicio": 0, "fim": 295, "tipo_final": "fade"}
 {"video_id": "XAVBajEIwfY", "duracao": 276, "inicio": 0, "fim": 268, "tipo_final": "fade"}
 {"video_id": "KLT_5y6Has0", "duracao": 287, "inicio": 0, "fim": 284, "tipo_final": "seco"}
-{"video_id": "e5x2jfqHWxU", "duracao": 275, "inicio": 4, "fim": 234, "tipo_final": "coda"}
+{"video_id": "e5x2jfqHWxU", "duracao": 275, "inicio": 4, "fim": 267, "tipo_final": "coda"}
 {"video_id": "qDoHFmKxn8Q", "duracao": 192, "inicio": 0, "fim": 170, "tipo_final": "fade"}
 {"video_id": "ONeGG1f3OJA", "duracao": 132, "inicio": 0, "fim": null, "tipo_final": "seco"}
 {"video_id": "DN96QhrkPDQ", "duracao": 280, "inicio": 0, "fim": 276, "tipo_final": "seco"}
@@ -260,7 +259,6 @@
 {"video_id": "AknGWruSoz8", "duracao": 299, "inicio": 0, "fim": 286, "tipo_final": "fade"}
 {"video_id": "tX29gnTovh8", "duracao": 234, "inicio": 0, "fim": 227, "tipo_final": "fade"}
 {"video_id": "R09S7CNPhFs", "duracao": 258, "inicio": 0, "fim": 245, "tipo_final": "fade"}
-{"video_id": "gaBauZ3DcdE", "duracao": 230, "inicio": 0, "fim": 212, "tipo_final": "fade"}
 {"video_id": "JpscHOoGIqQ", "duracao": 297, "inicio": 0, "fim": 294, "tipo_final": "seco"}
 {"video_id": "T0T9GyM28tg", "duracao": 268, "inicio": 0, "fim": 259, "tipo_final": "fade"}
 {"video_id": "tu3u62RvmRE", "duracao": 195, "inicio": 0, "fim": 179, "tipo_final": "fade"}

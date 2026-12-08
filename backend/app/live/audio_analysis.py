@@ -186,6 +186,16 @@ def detectar_fim(db: np.ndarray, deslocamento_s: float, ref: float, duracao_tota
     return round(min(validos)) if validos else None
 
 
+def silencio_ate_o_fim(db: np.ndarray, deslocamento_s: float, ref: float, duracao_total: float,
+                       passo_s: float = _PASSO_S) -> int | None:
+    """Segundo em que começa o silêncio que não é mais interrompido até o fim, ou None."""
+    trechos = trechos_silenciosos(db, limiar_silencio_db(ref), _DURACAO_MIN_SILENCIO_S, passo_s)
+    if not trechos or trechos[-1][1] < len(db) * passo_s - 1.0:
+        return None
+    ponto = deslocamento_s + trechos[-1][0]
+    return round(ponto) if _CORTE_MINIMO_SEGUNDOS <= ponto <= duracao_total - _GANHO_MIN_FIM_S else None
+
+
 def _media_movel_db(db: np.ndarray, quadros: int) -> np.ndarray:
     """Volume médio (em potência) de cada janela de `quadros`; o índice é o começo da janela."""
     if len(db) < quadros:
@@ -351,6 +361,11 @@ def _analisar(video_id: str, duracao_total: int) -> Cortes | None:
     if duracao_total <= _DURACAO_MAX_INTEIRA_S:
         ponto, tipo = detectar_passagem(db_final, deslocamento_final, ref, nivel_tipico_db(db_referencia, ref),
                                         inicio, duracao_total)
+        if tipo == "coda":
+            # volume baixo e estável pode ser o fim cantado: só sai o silêncio que vai até o fim do vídeo
+            fim = silencio_ate_o_fim(db_final, deslocamento_final, ref, duracao_total)
+            if fim is not None and fim <= inicio + _CORTE_MINIMO_SEGUNDOS:
+                fim = None
         if ponto is not None and (fim is None or ponto <= fim):
             fim = ponto
         elif tipo == "fade":
