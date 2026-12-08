@@ -64,61 +64,34 @@ def faturas(account=Depends(get_current_account), db=Depends(get_db)):
         for f in db.scalars(select(FaturaConsumo).where(FaturaConsumo.account_id == account.id).order_by(FaturaConsumo.fim.desc()).limit(100))]
 
 
+def _modelos_permitidos():
+    permitidos = {
+        ('llm', settings.llm_model),
+        ('llm', settings.llm_classification_model),
+        ('tts', settings.elevenlabs_model),
+        ('stt', 'scribe_v1'),
+    }
+    if settings.vinheta_trilha_ia_habilitada:
+        permitidos.add(('music', settings.elevenlabs_music_model))
+    return permitidos
+
+
 @router.get('/catalogo-modelos')
 def catalogo(_account=Depends(get_current_account), db=Depends(get_db)):
+    permitidos = _modelos_permitidos()
     tarifas = db.scalars(select(TarifaIA).where(TarifaIA.vigente_desde <= agora()).order_by(TarifaIA.vigente_desde.desc(), TarifaIA.id.desc())).all()
     atuais = {}
     for t in tarifas:
+        if (t.tipo, t.modelo) not in permitidos:
+            continue
         atuais.setdefault((t.tipo, t.modelo), {**snapshot(t), 'descricao': t.descricao, 'limitacoes': t.limitacoes, 'exemplos': t.exemplos})
     return list(atuais.values())
-
-
-class ModeloRequest(BaseModel):
-    texto: str
-    voz: str | None = None
-    programa_id: int | None = None
-
-
-@router.get('/modelos')
-def modelos(account=Depends(get_current_account), db=Depends(get_db)):
-    c = db.get(ContaConsumo, account.id)
-    return c.modelos if c else {}
-
-
-@router.put('/modelos')
-def modelos_salvar(dados: ModeloRequest, account=Depends(get_current_account), db=Depends(get_db), _admin=Depends(exigir_admin)):
-    if dados.programa_id is not None:
-        from app.config.router import _buscar_programa
-        _buscar_programa(db, account, dados.programa_id)
-    tarifa_atual(db, 'llm', dados.texto)
-    if dados.voz:
-        tarifa_atual(db, 'tts', dados.voz)
-    c = conta_consumo(db, account.id)
-    c.modelos = {**c.modelos, str(dados.programa_id) if dados.programa_id else 'whatsapp': dados.model_dump()}
-    db.commit()
-    return c.modelos
 
 
 @router.get('/combinacoes')
 def combinacoes(_account=Depends(get_current_account), db=Depends(get_db)):
     from app.billing.combinacoes import catalogo
     return catalogo(db)
-
-
-class CombinacaoProgramaRequest(BaseModel):
-    combinacao_id: str
-    programa_id: int
-
-
-@router.put('/combinacao')
-def combinacao_salvar(dados: CombinacaoProgramaRequest, account=Depends(get_current_account), db=Depends(get_db),
-                      _admin=Depends(exigir_admin)):
-    """Troca a combinação de um programa existente; vale para as próximas gerações."""
-    from app.billing.combinacoes import obter, salvar_escolha
-    from app.config.router import _buscar_programa
-    _buscar_programa(db, account, dados.programa_id)
-    salvar_escolha(db, account.id, obter(db, dados.combinacao_id), programa_id=dados.programa_id)
-    return db.get(ContaConsumo, account.id, populate_existing=True).modelos
 
 
 class EstimativaRequest(BaseModel):
@@ -153,13 +126,7 @@ class TarifaRequest(BaseModel):
 def tarifas_pendentes(db=Depends(get_db)):
     """Modelos em uso sem tarifa vigente. Com a medição ligada, cada um bloqueia (503)
     toda geração que depende dele -- conferir vazio antes de habilitar a cobrança."""
-    em_uso = {('llm', settings.llm_model), ('llm', settings.llm_classification_model),
-              ('tts', settings.elevenlabs_model), ('stt', 'scribe_v1')}
-    if settings.vinheta_trilha_ia_habilitada:
-        em_uso.add(('music', settings.elevenlabs_music_model))
-    for c in db.scalars(select(ContaConsumo)):
-        for escolha in (c.modelos or {}).values():
-            em_uso |= {('llm', escolha.get('texto')), ('tts', escolha.get('voz'))}
+    em_uso = _modelos_permitidos()
     publicadas = set(db.execute(select(TarifaIA.tipo, TarifaIA.modelo).where(TarifaIA.vigente_desde <= agora())).all())
     return {'medicao_ativa': settings.ia_medicao_habilitada, 'bloqueio_ativo': settings.ia_orcamento_bloquear,
             'pendentes': [{'tipo': t, 'modelo': m} for t, m in sorted(em_uso - publicadas) if m]}
@@ -211,9 +178,10 @@ class ExecutarAmostraRequest(BaseModel):
 @router.post('/amostras/estimar')
 def estimar_amostra(dados: AmostraRequest, account=Depends(get_current_account), db=Depends(get_db)):
     from jose import jwt
-    from app.config.settings import settings
     if dados.tipo not in ('llm', 'tts') or (dados.tipo == 'tts' and not dados.voz_id):
         raise HTTPException(422, 'Selecione texto ou voz e uma voz compatível')
+    if (dados.tipo, dados.modelo) not in _modelos_permitidos():
+        raise HTTPException(422, 'Modelo indisponível para amostra')
     t = tarifa_atual(db, dados.tipo, dados.modelo)
     if dados.tipo == 'tts':
         from app.tts.client import _preparar_sintese

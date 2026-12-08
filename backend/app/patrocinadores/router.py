@@ -75,30 +75,45 @@ def _duracao_segundos(conteudo: bytes) -> int | None:
         return None
 
 
-async def _salvar_audio(arquivo: UploadFile, account_id: int) -> tuple[str, str, int | None]:
-    """Valida e grava o arquivo no disco. Devolve (audio_path relativo, nome original, duracao_segundos)."""
-    extensao = Path(arquivo.filename or "").suffix.lower()
+async def _ler_e_validar_audio(arquivo: UploadFile) -> tuple[str, bytes, str]:
+    """Valida extensao, conteudo e limite de 15MB antes de gravar no storage."""
+    nome_original = arquivo.filename or ""
+    extensao = Path(nome_original).suffix.lower()
     if extensao not in _EXTENSOES_PERMITIDAS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Formato de audio nao suportado. Use: {', '.join(_EXTENSOES_PERMITIDAS)}",
+            detail=f"Formato de audio nao suportado ({nome_original or 'sem nome'}). Use: {', '.join(_EXTENSOES_PERMITIDAS)}",
         )
 
     conteudo = await arquivo.read()
     if not conteudo:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo de audio vazio")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Arquivo de audio vazio ({nome_original or 'sem nome'})",
+        )
     if len(conteudo) > _TAMANHO_MAXIMO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Arquivo de audio maior que 15MB",
+            detail=f"Arquivo de audio maior que 15MB ({nome_original or 'sem nome'})",
         )
 
+    return extensao, conteudo, nome_original
+
+
+def _gravar_audio_validado(
+    extensao: str, conteudo: bytes, nome_original: str, account_id: int
+) -> tuple[str, str, int | None]:
     nome_arquivo = f"{uuid.uuid4().hex}{extensao}"
     audio_path = f"patrocinadores/{account_id}/{nome_arquivo}"
     get_storage().save(audio_path, conteudo)
-
     duracao = _duracao_segundos(conteudo)
-    return audio_path, (arquivo.filename or nome_arquivo), duracao
+    return audio_path, (nome_original or nome_arquivo), duracao
+
+
+async def _salvar_audio(arquivo: UploadFile, account_id: int) -> tuple[str, str, int | None]:
+    """Valida e grava o arquivo no disco. Devolve (audio_path relativo, nome original, duracao_segundos)."""
+    extensao, conteudo, nome_original = await _ler_e_validar_audio(arquivo)
+    return _gravar_audio_validado(extensao, conteudo, nome_original, account_id)
 
 
 def _remover_audio(audio_path: str | None) -> None:
@@ -159,6 +174,41 @@ async def criar_patrocinador(
     db.refresh(patrocinador)
     logger.info("Patrocinador criado: id=%s account_id=%s", patrocinador.id, account.id)
     return patrocinador
+
+
+@router.post("/lote", response_model=list[PatrocinadorResponse], status_code=status.HTTP_201_CREATED)
+async def criar_patrocinadores_lote(
+    categoria_id: int | None = Form(None),
+    arquivos: list[UploadFile] = File(...),
+    account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Cria varios comerciais/patrocinadores de audio de uma vez (ex.: arrastar arquivos na Vinhetagem)."""
+    if not arquivos:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nenhum arquivo de audio enviado")
+
+    categoria_valida = _validar_categoria(db, account, categoria_id)
+    validados = [await _ler_e_validar_audio(arquivo) for arquivo in arquivos]
+
+    criados: list[Patrocinador] = []
+    for extensao, conteudo, nome_original in validados:
+        patrocinador = Patrocinador(
+            account_id=account.id,
+            nome=Path(nome_original).stem or "Sem nome",
+            categoria_id=categoria_valida,
+            tipo_conteudo="audio",
+        )
+        patrocinador.audio_path, patrocinador.audio_nome_original, patrocinador.duracao_segundos = _gravar_audio_validado(
+            extensao, conteudo, nome_original, account.id
+        )
+        db.add(patrocinador)
+        criados.append(patrocinador)
+
+    db.commit()
+    for patrocinador in criados:
+        db.refresh(patrocinador)
+    logger.info("Patrocinadores criados em lote: ids=%s account_id=%s", [p.id for p in criados], account.id)
+    return criados
 
 
 @router.put("/{patrocinador_id}", response_model=PatrocinadorResponse)

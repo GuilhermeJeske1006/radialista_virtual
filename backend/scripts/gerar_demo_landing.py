@@ -41,13 +41,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--so", action="append", help="id de uma amostra (repetível); padrão: todas")
     ap.add_argument("--dry-run", action="store_true", help="mostra o que seria enviado, sem chamar a ElevenLabs")
-    ap.add_argument("--modelo", default=None, help="padrão: settings.plano_modelo_voz")
+    ap.add_argument("--modelo", default=None, help="padrão: settings.elevenlabs_model")
     a = ap.parse_args(argv)
 
     from app.config.settings import settings
     from app.tts.client import _preparar_sintese, sintetizar_audio
 
-    modelo = a.modelo or settings.plano_modelo_voz
+    modelo = a.modelo or settings.elevenlabs_model
     caminho_json = LANDING / "design" / "demo-audio.json"
     amostras = json.loads(caminho_json.read_text())
     html_path = LANDING / "index.html"

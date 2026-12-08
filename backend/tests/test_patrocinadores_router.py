@@ -235,3 +235,56 @@ def test_patrocinador_de_outra_conta_nao_e_visivel(client, account_factory, auth
 
     resposta = client.get(f"/patrocinadores/{criado['id']}/audio", headers=auth_headers(outro.id))
     assert resposta.status_code == 404
+
+
+def test_criar_patrocinadores_lote(client, account, auth_headers):
+    categoria = client.post(
+        "/categorias-vinheta",
+        json={"nome": "Comerciais", "tipo": "propaganda"},
+        headers=auth_headers(account.id),
+    ).json()
+
+    resposta = client.post(
+        "/patrocinadores/lote",
+        data={"categoria_id": str(categoria["id"])},
+        files=[
+            ("arquivos", ("Padaria Central.mp3", io.BytesIO(_mp3_sintetico(1000)), "audio/mpeg")),
+            ("arquivos", ("Auto Pecas Silva.mp3", io.BytesIO(_mp3_sintetico(1000)), "audio/mpeg")),
+        ],
+        headers=auth_headers(account.id),
+    )
+    assert resposta.status_code == 201
+    itens = resposta.json()
+    assert [item["nome"] for item in itens] == ["Padaria Central", "Auto Pecas Silva"]
+    assert all(item["tipo_conteudo"] == "audio" and item["categoria_id"] == categoria["id"] for item in itens)
+    assert all(item["duracao_segundos"] == pytest.approx(1, abs=1) for item in itens)
+
+
+def test_criar_patrocinadores_lote_rejeita_categoria_biblioteca(client, account, auth_headers):
+    categoria = client.post(
+        "/categorias-vinheta",
+        json={"nome": "Vinhetas", "tipo": "biblioteca"},
+        headers=auth_headers(account.id),
+    ).json()
+
+    resposta = client.post(
+        "/patrocinadores/lote",
+        data={"categoria_id": str(categoria["id"])},
+        files=[("arquivos", ("spot.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg"))],
+        headers=auth_headers(account.id),
+    )
+    assert resposta.status_code == 400
+
+
+def test_criar_patrocinadores_lote_falha_parcial_nao_grava_nenhum(client, account, auth_headers, tmp_path):
+    resposta = client.post(
+        "/patrocinadores/lote",
+        files=[
+            ("arquivos", ("valido.mp3", io.BytesIO(_mp3_sintetico()), "audio/mpeg")),
+            ("arquivos", ("ruim.txt", io.BytesIO(b"texto"), "text/plain")),
+        ],
+        headers=auth_headers(account.id),
+    )
+    assert resposta.status_code == 400
+    assert client.get("/patrocinadores", headers=auth_headers(account.id)).json() == []
+    assert list(tmp_path.rglob("*.mp3")) == []

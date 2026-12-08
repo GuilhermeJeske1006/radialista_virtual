@@ -158,4 +158,15 @@ describe("RoteiroBlocosEditor", () => {
 
     expect(onChange).toHaveBeenCalledWith(["musica", "abertura", "comentario"]);
   });
+
+  it("botao + todos insere todos os itens da categoria de uma vez", async () => {
+    const vinheta2 = { ...vinhetaFixture, id: 10, nome: "Passagem" };
+    const onChange = renderEditor({
+      blocos: ["abertura"],
+      vinhetas: [vinhetaFixture, vinheta2],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "+ todos (2)" }));
+    expect(onChange).toHaveBeenCalledWith(["abertura", "vinheta:9", "vinheta:10"]);
+  });
 });

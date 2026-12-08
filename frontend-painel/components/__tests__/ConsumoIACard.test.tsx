@@ -28,7 +28,7 @@ it("salva o limite escolhido explicitamente", async () => {
   await userEvent.click(screen.getByRole("button", {name:"Salvar limite"}));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/billing/limite-financeiro", {method:"PUT",body:JSON.stringify({limite_brl:"250"})}));
 });
-const uso = (i: number) => ({ id: `u${i}`, funcionalidade: "locucao", modelo: "claude-opus-5", unidades: { entrada: "1" }, preco_brl: 0.01, estado: "concluido",
+const uso = (i: number) => ({ id: `u${i}`, funcionalidade: "locucao", modelo: "claude-sonnet-5-5", unidades: { entrada: "1" }, preco_brl: 0.01, estado: "concluido",
   iniciado_em: "2026-09-25T12:00:00Z", tarifa: { versao: "v1", cambio: "5.5", acrescimo: "100" } });
 it("pagina o extrato no servidor pedindo um item a mais", async () => {
   const usos = Array.from({ length: 13 }, (_, i) => uso(i));

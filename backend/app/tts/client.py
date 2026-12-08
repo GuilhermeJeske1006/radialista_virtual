@@ -7,10 +7,8 @@ from collections.abc import Iterator
 import httpx
 
 from app.config.settings import settings
-from app.billing.contexto_ia import modelo_efetivo
 from app.tts.cache import cache_audio
-from app.tts.modelos import (MODELOS_COM_TAGS, MODELOS_SEM_CONTEXTO, MODELOS_V4, PAUSA_LONGA_RE, PONTUACAO_FECHAMENTO,
-                             TAGS_SEGUIDAS, filtrar_voice_settings)
+from app.tts.modelos import PAUSA_LONGA_RE, PONTUACAO_FECHAMENTO, TAGS_SEGUIDAS, filtrar_voice_settings
 from app.billing.consumo_ia import reservar, concluir, falhar, origem_do_uso
 from fastapi import HTTPException
 from app.numeros import normalizar_texto_fala
@@ -38,62 +36,28 @@ _LANGUAGE_CODE = "pt"
 _VOICE_SETTINGS_PADRAO = {
     "stability": 0.35,
     "similarity_boost": 0.8,
-    "style": 0.4,
-    "use_speaker_boost": True,
-    "speed": 0.97,
 }
 
-# Flash tem calibração própria; os ajustes de intenção ficam separados dos
-# presets de estilo e dos deltas de clone usados nos outros modelos.
-_VOICE_SETTINGS_FLASH = {
-    "stability": 0.5,
-    "similarity_boost": 0.75,
-    "style": 0.0,
-    "use_speaker_boost": True,
-    "speed": 1.0,
-}
-
-# ajustes de prosodia por tipo de bloco do programa ao vivo (ver _PROSODIA_BLOCO em app.live.router):
-# blocos de abertura/musica/chamada pedem mais energia e ritmo mais rapido (menos estabilidade, mais estilo);
-# comentario/noticia pedem ritmo mais calmo e estavel.
-#
-# stability abaixo de ~0.3 deixa o v3 instavel demais e sai artefato nas terminacoes de frase/palavra
-# (a propria ElevenLabs recomenda nao descer disso) -- piso levantado pra 0.34/0.37 depois de reclamacao
-# de locucao "com cara de IA" nas terminacoes, mais evidente nos blocos energicos que usavam 0.28/0.32.
-#
-# speed reduzido ~0.03 em todos os tipos (reclamacao recorrente de locucao rapida demais mesmo depois
-# dos ajustes anteriores) -- mantem a diferenca relativa entre bloco energico/calmo, so' desloca o
-# piso geral pra baixo.
+# Ajustes de prosódia por tipo de bloco do programa ao vivo (Eleven v4 usa stability e similarity_boost).
 _VOICE_SETTINGS_POR_TIPO = {
-    # Identidade sonora curta: todos os papéis usam ataque e fechamento vivos.
-    "vinheta": {"stability": 0.45, "style": 0.55, "speed": 1.06},
-    "abertura": {"stability": 0.34, "style": 0.55, "speed": 1.02},
-    "musica": {"stability": 0.34, "style": 0.55, "speed": 1.02},
-    "chamada_ouvinte": {"stability": 0.37, "style": 0.5, "speed": 1.0},
-    "comentario": {"stability": 0.45, "style": 0.3, "speed": 0.92},
-    "noticia": {"stability": 0.5, "style": 0.25, "speed": 0.9},
-    "patrocinador": {"stability": 0.4, "style": 0.35, "speed": 0.97},
-    # As 5 categorias abaixo (ver _DESCRICAO_BLOCO/_PROSODIA_BLOCO em app.live.router) nao
-    # tinham preset proprio -- cada uma caia so' no _VOICE_SETTINGS_PADRAO generico, apesar de
-    # pedir prosodia bem diferente entre si no texto do prompt. Calibradas por interpolacao
-    # dentro da mesma faixa medida acima (stability 0.34-0.5, speed 0.9-1.02); reavaliar por
-    # audicao como os demais tipos desta tabela.
-    "escalada": {"stability": 0.32, "style": 0.55, "speed": 1.05},  # manchete seca e rapida, mais que abertura/musica
-    "servico": {"stability": 0.42, "style": 0.25, "speed": 0.97},  # pratico e claro, perto do padrao generico
-    "plantao": {"stability": 0.48, "style": 0.2, "speed": 0.95},  # serio e estavel; tom "energico" (ver _TOM_SINTESE_POR_CATEGORIA) empurra o ritmo sem virar "empolgado"
-    "reporter": {"stability": 0.48, "style": 0.27, "speed": 0.91},  # mesmo registro serio/sereno da noticia comum, em dupla
-    "encerramento": {"stability": 0.4, "style": 0.4, "speed": 0.93},  # caloroso como chamada_ouvinte, porem mais calmo
+    "vinheta": {"stability": 0.45},
+    "abertura": {"stability": 0.34},
+    "musica": {"stability": 0.34},
+    "chamada_ouvinte": {"stability": 0.37},
+    "comentario": {"stability": 0.45},
+    "noticia": {"stability": 0.5},
+    "patrocinador": {"stability": 0.4},
+    "escalada": {"stability": 0.32},
+    "servico": {"stability": 0.42},
+    "plantao": {"stability": 0.48},
+    "reporter": {"stability": 0.48},
+    "encerramento": {"stability": 0.4},
 }
 
-# ajuste fino por cima do tipo de bloco, a partir do tom real da fala gerada (ver
-# app.llm.client.classificar_tom_fala) -- o mesmo tipo de bloco pode sair mais ou menos
-# intenso dependendo do que o locutor realmente falou naquela vez.
-#
-# delta de stability do tom "energico" reduzido (-0.07 -> -0.04): empilhado com o piso ja baixo
-# dos blocos energicos, derrubava a stability efetiva perto de 0.3 de novo.
+# Ajuste fino por cima do tipo de bloco, a partir do tom real da fala gerada (ver app.llm.client.classificar_tom_fala).
 _AJUSTE_TOM = {
-    "energico": {"stability": -0.04, "style": 0.1, "speed": 0.04},
-    "calmo": {"stability": 0.07, "style": -0.1, "speed": -0.04},
+    "energico": {"stability": -0.04},
+    "calmo": {"stability": 0.07},
     "neutro": {},
 }
 
@@ -182,63 +146,14 @@ def _converter_pausas(texto: str) -> str:
 # vira "." de qualquer forma, e trocar toda ocorrencia por [pause] (~1.5s cada) encheria a fala de
 # silencio, pior que o problema original. O prompt pede uso raro (no maximo 1x por fala).
 
-# v3 não usa Similarity/Speaker Boost; v4 usa Similarity, mas não Style/Speed.
-# O filtro de capacidades em app.tts.modelos vale também para o perfil natural.
-
-# Voz clonada (Instant Voice Cloning, ver clonar_voz) usava similarity_boost alto + fallback forcado
-# pro multilingual_v2 (que suporta esse parametro) pra soar mais parecida com a amostra -- mas o v2 e'
-# mais literal/robotico que o v3, sobretudo na entonacao de pontuacao e terminacao de frase, o que
-# virou reclamacao maior que a perda de fidelidade. Voz clonada roda no mesmo modelo configurado pro
-# catalogo (ver settings.elevenlabs_model) desde entao; sem similarity_boost/use_speaker_boost quando
-# esse modelo for v3 (removidos como qualquer outra voz pelo filtro de capacidades).
 _SIMILARITY_BOOST_CLONE = 0.8
-
-# Empiricamente a voz clonada ainda sai um pouco mais rapida/menos estavel que uma voz de catalogo
-# com os mesmos multiplicadores de tipo de bloco/tom -- ajuste fino pra compensar, aplicado antes do
-# clamp em _construir_voice_settings. Reavaliar por audicao se o modelo do catalogo mudar.
-#
-# delta de stability subido de 0.1 pra 0.15 (reclamacao de clone "robotizado" nos blocos energicos,
-# onde a stability efetiva ficava perto de 0.44) -- mantido como delta proporcional em vez de floor
-# fixo pra preservar a diferenca relativa entre tipo de bloco (abertura/musica continuam mais soltos
-# que noticia/comentario, so' desloca todos pra cima). Trocar pra floor fixo (max(stability, X)) e'
-# o proximo passo se o delta maior nao resolver, mas achataria essa diferenca entre blocos.
-_AJUSTE_SPEED_CLONADA = -0.08
-_AJUSTE_CLONADA = {"stability": 0.15, "style": -0.15}
-
-# Medido em docs/benchmarks/2026-09-10/vozes-padrao-catalogo.md: com o mesmo voice_settings,
-# Paulo sai 13-21% mais rapido (palavras/minuto) que as outras 3 vozes do catalogo fixo
-# (Will, Yasmin, Scheila), sobretudo em musica/comentario (ate 282 wpm, acima da faixa
-# natural de radio de ~150-190 wpm). Multiplicador (nao delta fixo) pra escalar proporcionalmente
-# em qualquer tipo de bloco/tom, em vez de achatar so' os blocos mais rapidos.
-#
-# Yasmin no sentido oposto: reclamacao de fala pausada/lenta demais pra radio, sobretudo em
-# noticia/comentario (166-213 wpm no benchmark, speed base 0.9-0.92). Multiplicador acima de 1
-# acelera todos os blocos dela mantendo a diferenca relativa entre eles; reavaliar por audicao.
-_AJUSTE_SPEED_MULTIPLICADOR_POR_VOZ = {
-    "Qrdut83w0Cr152Yb4Xn3": 0.85,  # Paulo
-    "lWq4KDY8znfkV0DrK8Vb": 1.12,  # Yasmin Alves
-}
-
-# tipo de bloco/tom fixam sempre o mesmo voice_settings -- em bloco recorrente (ex.: varias
-# "musica" numa transmissao) isso saia identico take a take, cara de robo lendo script. Medido
-# na API (3 sinteses do mesmo texto/settings vs 3 com este jitter): desvio do pitch medio entre
-# takes sobe de ~2Hz pra ~5Hz e da duracao de ~0.3s pra ~0.4s -- variacao proxima da que um
-# locutor real tem repetindo a mesma frase. Aplicado por cima do clamp de cada bloco de ajuste
-# (tipo/tom/clonada), pra nao interferir na calibracao relativa entre eles.
+_AJUSTE_CLONADA = {"stability": 0.15}
 _JITTER_STABILITY = 0.03
-_JITTER_STYLE = 0.03
-_JITTER_SPEED = 0.015
 
 
 def _aplicar_jitter(voice_settings: dict) -> dict:
     voice_settings["stability"] = max(
         0.0, min(1.0, voice_settings["stability"] + random.uniform(-_JITTER_STABILITY, _JITTER_STABILITY))
-    )
-    voice_settings["style"] = max(
-        0.0, min(1.0, voice_settings["style"] + random.uniform(-_JITTER_STYLE, _JITTER_STYLE))
-    )
-    voice_settings["speed"] = max(
-        0.7, min(1.2, voice_settings["speed"] + random.uniform(-_JITTER_SPEED, _JITTER_SPEED))
     )
     return voice_settings
 
@@ -267,41 +182,23 @@ _categoria_tipo_bloco = categoria_tipo_bloco
 CATEGORIAS_PROSODIA = frozenset(_VOICE_SETTINGS_POR_TIPO)
 
 
-def _construir_voice_settings(tipo_bloco: str | None, tom: str | None, modelo: str, eh_clonada: bool, voice_id: str | None = None) -> dict:
+def _construir_voice_settings(tipo_bloco: str | None, tom: str | None, eh_clonada: bool) -> dict:
     categoria = categoria_tipo_bloco(tipo_bloco) if tipo_bloco else ""
-    if modelo == "eleven_flash_v2_5":
-        # Flash tem calibração própria: não herda estilo nem os deltas de clone
-        # do v3, mas a intenção editorial também precisa chegar a esse modelo.
-        valores = dict(_VOICE_SETTINGS_FLASH)
-        if categoria == "vinheta":
-            valores.update(stability=0.4, speed=1.08)
-        elif tom == "energico":
-            valores.update(stability=0.42, speed=1.04)
-        elif tom == "calmo":
-            valores.update(stability=0.58, speed=0.96)
-        return _aplicar_jitter(valores)
-
     voice_settings = {**_VOICE_SETTINGS_PADRAO, **_VOICE_SETTINGS_POR_TIPO.get(categoria, {})}
     for chave, delta in _AJUSTE_TOM.get(tom or "", {}).items():
         voice_settings[chave] = voice_settings[chave] + delta
 
     if eh_clonada:
-        voice_settings["speed"] = voice_settings["speed"] + _AJUSTE_SPEED_CLONADA
         for chave, delta in _AJUSTE_CLONADA.items():
             voice_settings[chave] = voice_settings[chave] + delta
 
-    voice_settings["speed"] = voice_settings["speed"] * _AJUSTE_SPEED_MULTIPLICADOR_POR_VOZ.get(voice_id or "", 1.0)
-
     voice_settings["stability"] = max(0.0, min(1.0, voice_settings["stability"]))
-    voice_settings["style"] = max(0.0, min(1.0, voice_settings["style"]))
-    voice_settings["speed"] = max(0.7, min(1.2, voice_settings["speed"]))
     _aplicar_jitter(voice_settings)
 
     if eh_clonada:
         voice_settings["similarity_boost"] = _SIMILARITY_BOOST_CLONE
-        voice_settings["use_speaker_boost"] = True
 
-    return filtrar_voice_settings(modelo, voice_settings)
+    return filtrar_voice_settings(voice_settings)
 
 
 def _preparar_sintese(
@@ -322,49 +219,39 @@ def _preparar_sintese(
         "xi-api-key": settings.elevenlabs_api_key,
         "Content-Type": "application/json",
     }
-    modelo = modelo or modelo_efetivo("tts", settings.elevenlabs_model)
-    voice_settings = _construir_voice_settings(tipo_bloco, tom, modelo, eh_clonada, voice_id)
+    modelo = modelo or settings.elevenlabs_model
+    voice_settings = _construir_voice_settings(tipo_bloco, tom, eh_clonada)
     if perfil == "natural":
-        voice_settings = filtrar_voice_settings(modelo, {
-            "stability": 0.5, "style": 0.0, "speed": 1.0,
-            "similarity_boost": 0.8 if eh_clonada else 0.75, "use_speaker_boost": True,
+        voice_settings = filtrar_voice_settings({
+            "stability": 0.5,
+            "similarity_boost": 0.8 if eh_clonada else 0.75,
         })
 
     # "R$ 19,90" etc -- so' aparece em texto que nunca passou pelo LLM (ver Patrocinador.texto em
     # app.live.router, conteudo fixo), entao a instrucao de prompt "escreva numero por extenso"
-    # nao alcanca esse caso. Roda pra qualquer modelo, nao so' v3 -- algarismo em portugues sai
-    # errado em qualquer sintetizador.
-    texto_tts = normalizar_texto_fala(_converter_pausas(texto) if modelo in MODELOS_COM_TAGS else texto, pronuncias)
-    if modelo in MODELOS_COM_TAGS:
-        texto_tts = _direcao_so_no_inicio(_sanitizar_tags_v3(texto_tts))
-        texto_tts = re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r" {2,}", " ", texto_tts)).strip()
-        if perfil != "natural" and not _tem_tag_emocao_v3(texto_tts):
-            tag = _TAG_POR_TOM.get(tom or "")
-            categoria = categoria_tipo_bloco(tipo_bloco or "")
-            # Vinhetas são peças curtas, não conversa. No v4, speed/style não
-            # dão energia: usar a direção vocal nos blocos musicais enérgicos.
-            # Plantão/notícia ficam fora dessa direção comemorativa.
-            if categoria == "vinheta" or (
-                modelo in MODELOS_V4 and tom == "energico"
-                and categoria in {"abertura", "musica", "chamada_ouvinte", "encerramento"}
-            ):
-                tag = "[excited]"
-            if tag:
-                texto_tts = f"{tag} {texto_tts}"
-    else:
-        # Tags vindas do roteiro v3 não podem vazar para vozes que usam v2/Flash.
-        texto_tts = _TAG_INLINE_RE.sub("", _sanitizar_tags_v3(texto_tts)).strip()
+    # nao alcanca esse caso.
+    texto_tts = normalizar_texto_fala(_converter_pausas(texto), pronuncias)
+    texto_tts = _direcao_so_no_inicio(_sanitizar_tags_v3(texto_tts))
+    texto_tts = re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r" {2,}", " ", texto_tts)).strip()
+    if perfil != "natural" and not _tem_tag_emocao_v3(texto_tts):
+        tag = _TAG_POR_TOM.get(tom or "")
+        categoria = categoria_tipo_bloco(tipo_bloco or "")
+        # Vinhetas são peças curtas, não conversa. No v4, a energia vem da direção vocal nos blocos
+        # musicais enérgicos. Plantão/notícia ficam fora dessa direção comemorativa.
+        if categoria == "vinheta" or (
+            tom == "energico" and categoria in {"abertura", "musica", "chamada_ouvinte", "encerramento"}
+        ):
+            tag = "[excited]"
+        if tag:
+            texto_tts = f"{tag} {texto_tts}"
 
     payload = {
         "text": texto_tts,
         "model_id": modelo,
         "voice_settings": voice_settings,
+        "language_code": _LANGUAGE_CODE,
     }
-    if modelo != "eleven_multilingual_v2":
-        payload["language_code"] = _LANGUAGE_CODE
-    # previous_text da 400 (unsupported_model) no eleven_v3 -- ver MODELOS_SEM_CONTEXTO. So manda
-    # quando o modelo realmente aceita.
-    if texto_anterior and modelo not in MODELOS_SEM_CONTEXTO:
+    if texto_anterior:
         payload["previous_text"] = texto_anterior
 
     return headers, payload

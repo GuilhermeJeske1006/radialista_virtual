@@ -1,17 +1,5 @@
-// Combinações texto + voz oferecidas pelo backend (GET /billing/combinacoes). O preço por
+// Plano único de locução oferecido pelo backend (GET /billing/combinacoes). O preço por
 // hora já vem calculado com as tarifas vigentes; aqui só se projeta pelo horário do programa.
-
-// Exemplo real da combinação (mesmo pedido e mesma voz para todas), com o preço que as
-// unidades medidas teriam na tarifa vigente.
-export type ExemploCombinacao = {
-  pedido: string;
-  texto: string;
-  audio_url: string;
-  duracao_segundos: number;
-  caracteres_voz: number;
-  voz_padrao: boolean;
-  preco_brl: number;
-};
 
 export type Combinacao = {
   id: string;
@@ -26,7 +14,6 @@ export type Combinacao = {
   custo_hora_brl?: { texto: number; classificacao: number; voz: number };
   preco_mes_referencia_brl?: number;
   preco_mil_caracteres_brl?: number;
-  exemplo?: ExemploCombinacao | null;
   // Preço por hora por tipo de programa: quanto mais conversa, mais fala e mais custo.
   por_perfil?: PerfilPrograma[];
 };
@@ -103,16 +90,11 @@ export function reaisPreciso(valor: number): string {
 }
 
 const NOMES_MODELOS: Record<string, string> = {
-  "claude-opus-5": "Claude Opus 5",
-  "claude-sonnet-5": "Claude Sonnet 5",
   "claude-sonnet-5-5": "Claude Sonnet 5.5",
-  "claude-haiku-5-5": "Claude Haiku 5.5",
   "claude-haiku-4-5": "Claude Haiku 4.5",
   eleven_v4: "ElevenLabs v4",
-  eleven_v4_turbo: "ElevenLabs v4 Turbo",
-  eleven_v3: "ElevenLabs v3",
-  eleven_flash_v2_5: "ElevenLabs Flash 2.5",
-  eleven_multilingual_v2: "ElevenLabs Multilingual 2",
+  scribe_v1: "ElevenLabs Scribe",
+  music_v1: "ElevenLabs Music",
 };
 
 export function nomeModelo(id: string): string {

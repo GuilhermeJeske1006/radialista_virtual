@@ -17,8 +17,6 @@ class ContaIA:
     funcionalidade: str = ""
     canal: str = "painel"
     programa_id: int | None = None
-    modelo_texto: str | None = None
-    modelo_voz: str | None = None
     # Assistente de suporte é custo da operação, absorvido pela Locufy: sem
     # cobrança nem bloqueio (conta inadimplente precisa perguntar como regularizar).
     faturavel: bool = True
@@ -126,12 +124,6 @@ def identificar(account):
         if _isenta(account):
             conta.faturavel = False
             conta.isenta = True
-        if conta.canal == 'whatsapp':
-            from sqlalchemy.orm import object_session
-            from app.models.consumo_flex import ContaConsumo
-            db = object_session(account)
-            config = db.get(ContaConsumo, account.id) if db else None
-            conta.modelo_texto = (config.modelos.get('whatsapp', {}).get('texto')) if config else None
 
 
 @contextmanager
@@ -203,39 +195,8 @@ def selecionar_programa(programa, funcionalidade=None):
     conta = atual.get()
     if conta:
         conta.programa_id = programa.id
-        from sqlalchemy.orm import object_session
-        from app.models.consumo_flex import ContaConsumo
-        db = object_session(programa)
-        config = db.get(ContaConsumo, conta.id) if db and conta.id else None
-        modelos = (config.modelos or {}) if config else {}
-        # Programa sem escolha própria herda a combinação com que o locutor foi gerado.
-        escolha = modelos.get(str(programa.id)) or modelos.get(f"radialista:{programa.radio_config_id}") or {}
-        conta.modelo_texto = escolha.get('texto')
-        conta.modelo_voz = escolha.get('voz')
         if funcionalidade:
             conta.funcionalidade = funcionalidade
-
-
-def selecionar_radialista(radialista):
-    """Geração ligada ao locutor sem programa definido (novo programa) usa a combinação
-    com que ele foi criado. Programa já selecionado tem precedência."""
-    conta = atual.get()
-    if not conta or not conta.id or conta.programa_id is not None:
-        return
-    from sqlalchemy.orm import object_session
-    from app.models.consumo_flex import ContaConsumo
-    db = object_session(radialista)
-    config = db.get(ContaConsumo, conta.id) if db else None
-    escolha = (config.modelos or {}).get(f"radialista:{radialista.id}") if config else None
-    if escolha:
-        conta.modelo_texto, conta.modelo_voz = escolha.get('texto'), escolha.get('voz')
-
-
-def modelo_efetivo(tipo, padrao):
-    conta = atual.get()
-    if conta:
-        return (conta.modelo_voz if tipo == 'tts' else conta.modelo_texto) or padrao
-    return padrao
 
 
 def encerrar_contexto(sucesso):

@@ -173,10 +173,15 @@ def simular(programa, modo: str = "fake", semente: int = 7, wpm: float | None = 
 
     inicio_parede = time.perf_counter()
     estado_random = random.getstate()
-    # Linhas de base medidas com o ritmo do v3; o padrão do servidor (v4) mudaria o roteiro do dublê.
+    # Linhas de base medidas com o ritmo do v3 (162 wpm); o padrão do servidor (v4) mudaria o roteiro do dublê.
     from app.config.settings import settings as configuracao
     modelo = mock.patch.object(configuracao, "elevenlabs_model", modelo_voz or MODELO_VOZ_LINHA_DE_BASE)
+    wpm_modelos = mock.patch.object(
+        configuracao, "fala_wpm_padrao_por_modelo",
+        {**configuracao.fala_wpm_padrao_por_modelo, MODELO_VOZ_LINHA_DE_BASE: 162.0},
+    )
     modelo.start()
+    wpm_modelos.start()
     random.seed(semente)
     redis_client.flushall()
     engine, sessao = ambiente.criar_banco()
@@ -207,6 +212,7 @@ def simular(programa, modo: str = "fake", semente: int = 7, wpm: float | None = 
             contadores_llm = dict(dubles.llm.contadores)
             instrucao_formato = dubles.llm.instrucao()
     finally:
+        wpm_modelos.stop()
         modelo.stop()
         random.setstate(estado_random)
         sessao.close()

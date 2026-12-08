@@ -18,28 +18,14 @@ CLASSIFICATION_MODEL = settings.llm_classification_model
 
 
 def parametros_modelo(model: str, effort: str = "low") -> dict:
-    """Raciocínio e esforço por modelo: cada geração aceita um conjunto diferente (docs da API, 11/2026).
+    """Parâmetros de raciocínio e esforço dos modelos Anthropic em uso.
 
-    - Haiku 4.5: sem esses parâmetros (comportamento histórico).
-    - Haiku 5.5 / Opus 5 / Sonnet 5: raciocínio desligado explicitamente (no Haiku 5.5 só vale até esforço `high`).
-    - Opus 5.5: o raciocínio não desliga (`disabled` dá 400); controla-se só pelo esforço.
-    - Sonnet 5.5: `disabled` dá 400; `between_tools` é o modo sem raciocínio prévio (esforço até `high`).
+    - Haiku 4.5 (classificação): sem esses parâmetros.
+    - Sonnet 5.5 (principal): `between_tools` é o modo sem raciocínio prévio (esforço até `high`).
     """
     if model.startswith("claude-haiku-4"):
         return {}
-    if model.startswith("claude-opus-5-5"):
-        return {"output_config": {"effort": effort}}
-    if model.startswith("claude-sonnet-5-5"):
-        return {"thinking": {"type": "between_tools"}, "output_config": {"effort": effort}}
-    return {"thinking": {"type": "disabled"}, "output_config": {"effort": effort}}
-
-
-def max_tokens_modelo(model: str, base: int) -> int:
-    """Teto de saída por modelo. No Opus 5.5 o raciocínio não desliga e conta no `max_tokens`: com 512 ele truncava
-    3 de 6 falas na rodada A/B de 27/11 (≈ 2 mil tokens de saída por chamada). Os demais modelos mantêm o teto atual."""
-    if model.startswith("claude-opus-5-5"):
-        return max(base, 4096)
-    return base
+    return {"thinking": {"type": "between_tools"}, "output_config": {"effort": effort}}
 
 
 def _cortar_ate_ultima_frase(texto: str) -> str:
@@ -55,12 +41,11 @@ def _cortar_ate_ultima_frase(texto: str) -> str:
     return texto[: idx + 1].strip()
 
 
-def gerar_resposta(system_prompt: str, mensagem_usuario: str, model: str | None = None) -> str:
-    model = model or MODEL
+def gerar_resposta(system_prompt: str, mensagem_usuario: str) -> str:
     response = criar_mensagem(_client,
-        model=model,
-        max_tokens=max_tokens_modelo(model, 512),
-        **parametros_modelo(model, "low"),
+        model=MODEL,
+        max_tokens=512,
+        **parametros_modelo(MODEL, "low"),
         system=system_prompt,
         messages=[{"role": "user", "content": mensagem_usuario}],
     )

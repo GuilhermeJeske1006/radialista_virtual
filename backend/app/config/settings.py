@@ -65,19 +65,12 @@ class Settings(BaseSettings):
 
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""
-    # V4: na escuta às cegas (docs/benchmarks/2026-11-23-entrega-voz), mesmas vozes, nota 4,17
-    # contra 2,17 do v3 em entonação, pronúncia e ritmo, pelo mesmo preço por caractere.
-    # v3 e Flash continuam disponíveis via ELEVENLABS_MODEL ou pela combinação do programa.
+    # V4: modelo único de voz do Locufy (escuta às cegas em docs/benchmarks/2026-11-23-entrega-voz).
     elevenlabs_model: str = "eleven_v4"
 
-    # Modelos econômicos podem ser avaliados sem trocar a voz de clientes existentes.
+    # Modelos Anthropic padronizados: principal (falas/configurações/respostas) e classificador auxiliar.
     llm_model: str = "claude-sonnet-5-5"
     llm_classification_model: str = "claude-haiku-4-5"
-    # Modelo mais barato para as falas curtas do ao vivo (anúncio de música, identificação, retomada, chamada de
-    # ouvinte), que só reescrevem dados já dados no prompt. Vazio = mesmo modelo de `llm_model` (comportamento atual).
-    # Só ligar depois do A/B de qualidade (docs/plano-reducao-custo-flashback.md, passo 7).
-    llm_model_falas_curtas: str = ""
-    llm_categorias_falas_curtas: list[str] = ["musica", "identificacao", "retomada", "chamada_ouvinte"]
     # Prefixos dinâmicos sem hits custariam mais por escrita. Ativar só com
     # repetição medida; o cache de classificações estáveis independe desta opção.
     llm_prompt_cache: bool = False
@@ -89,7 +82,7 @@ class Settings(BaseSettings):
         "tts": {"concorrencia": 2}, "stt": {"concorrencia": 4}, "music": {"concorrencia": 1},
         "llm": {"concorrencia": 4, "rpm": 30, "entrada": 40000, "saida": 8000},
     }
-    # Overrides por pool: ex. {"llm:claude-opus-5": {"rpm": 100, "entrada": 200000}}.
+    # Overrides por pool: ex. {"llm:claude-sonnet-5-5": {"rpm": 100, "entrada": 200000}}.
     ia_limites_por_pool: dict[str, dict[str, int]] = {}
     ia_fila_max: int = 128
     ia_fila_espera_s: float = 8.0
@@ -104,9 +97,7 @@ class Settings(BaseSettings):
     # /billing/admin/tarifas/pendentes vazio no ambiente.
     ia_medicao_habilitada: bool = False
     # Bloqueio conservador por conta; false permite implantação em observação.
-    # Os valores são tetos operacionais configuráveis, não promessa de margem.
     ia_orcamento_bloquear: bool = False
-    ia_orcamentos_brl: dict[str, float] = {"starter": 79.2, "growth": 139.2, "professional": 259.2}
     ia_cambio_brl_usd: float = 5.5
     ia_reserva_fracao: float = 0.15
     # Limite financeiro inicial de cada conta; o cliente ajusta em /billing. Sem ele, a
@@ -115,41 +106,23 @@ class Settings(BaseSettings):
     # Operação sem conclusão após este prazo vira falha absorvida (custo interno) no
     # fechamento, em vez de manter a fatura em rascunho indefinidamente.
     ia_operacao_abandonada_minutos: int = 60
-    # Combinações texto + voz oferecidas (ids em app/billing/combinacoes.py, nesta ordem).
-    # As com Haiku mostram ao cliente a limitação de fidelidade medida nas avaliações
-    # (docs/benchmarks/2026-09-25-combinacoes); remova daqui para deixar de oferecer.
-    # Plano único (01/12/2026): o cliente não escolhe modelo. Os demais ids seguem definidos em combinacoes.py.
-    ia_combinacoes: list[str] = ["locufy"]
-    # Modelos do plano único. O texto vale para todas as falas (a divisão em modelo principal e econômico acabou);
-    # a voz é a Eleven v4.
-    plano_modelo_texto: str = "claude-sonnet-5-5"
-    plano_modelo_voz: str = "eleven_v4"
+    # Tarifas de referência dos modelos padronizados (Anthropic + ElevenLabs v4).
     ia_tarifas_llm: dict[str, list[float]] = {
-        "claude-opus-5": [5, 25], "claude-sonnet-5": [2, 10], "claude-haiku-4-5": [1, 5],
-        # Modelos 5.5 (tabela pública de 11/2026): só entram em uso por configuração, depois do A/B de qualidade.
-        "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.10, 0.50],
+        "claude-sonnet-5-5": [2, 10],
+        "claude-haiku-4-5": [1, 5],
     }
-    # Leitura de cache como fração da tarifa de entrada (padrão 0,1); nos modelos 5.5 é 0,05.
-    ia_coef_cache_leitura: dict[str, float] = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
-    ia_tarifas_tts: dict[str, float] = {
-        "eleven_v3": 0.10, "eleven_multilingual_v2": 0.10, "eleven_flash_v2_5": 0.05,
-        # Preço cheio da API = v3 e Flash (o desconto de lançamento acaba em 2026-10-12).
-        "eleven_v4": 0.10, "eleven_v4_turbo": 0.05,
-    }
+    # Leitura de cache como fração da tarifa de entrada (padrão 0,1); no Sonnet 5.5 é 0,05.
+    ia_coef_cache_leitura: dict[str, float] = {"claude-sonnet-5-5": 0.05}
+    ia_tarifas_tts: dict[str, float] = {"eleven_v4": 0.10}
     # Custo do provedor por mil caracteres (elevenlabs.io/pricing/api, conferido em 02/12/2026). Só para relatório
     # de custo; o preço ao cliente continua saindo de `ia_tarifas_tts`/tarifa publicada. Confirmar na fatura.
-    ia_custo_tts: dict[str, float] = {
-        "eleven_v3": 0.08, "eleven_multilingual_v2": 0.08, "eleven_flash_v2_5": 0.04,
-        "eleven_v4": 0.08, "eleven_v4_turbo": 0.04,
-    }
+    ia_custo_tts: dict[str, float] = {"eleven_v4": 0.08}
     # Duração real da fala (F2, app.live.orcamento e app.live.ritmo_voz). Hipóteses de projeto:
     # o ritmo padrão (palavras/min) é o centro da faixa 130-160 da pesquisa (§5, skill
     # referencia-radio); por modelo, a média medida em docs/benchmarks/2026-10-08-eleven-v4. A
     # calibração por voz (tabela ritmos_voz) substitui os dois depois de algumas falas medidas.
     fala_wpm_padrao: float = 150
-    fala_wpm_padrao_por_modelo: dict[str, float] = {
-        "eleven_v3": 162, "eleven_v4": 158, "eleven_v4_turbo": 158, "eleven_flash_v2_5": 171,
-    }
+    fala_wpm_padrao_por_modelo: dict[str, float] = {"eleven_v4": 158}
     # Acima de (1 + tolerância) x máximo: uma reescrita mais curta antes do TTS; acima de
     # (1 + teto) x máximo, medido depois do TTS: encurta por frases (nunca acelera a voz).
     fala_tolerancia_orcamento: float = 0.15

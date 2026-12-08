@@ -1755,26 +1755,6 @@ def test_prompt_v3_omite_instrucao_de_tags_em_noticia(
     assert "[excited]" not in prompts[0]
 
 
-@freeze_time(AGORA_UTC)
-def test_prompt_v2_omite_instrucao_de_tags(client, account, auth_headers, radialista_e_programa, monkeypatch):
-    """Tag inline e' recurso especifico do eleven_v3 -- outro modelo nem recebe a instrucao."""
-    monkeypatch.setattr("app.live.router.settings.elevenlabs_model", "eleven_multilingual_v2")
-    radio_config, programa = radialista_e_programa
-
-    prompts = []
-    monkeypatch.setattr(
-        "app.live.router.gerar_resposta", lambda system, msg: prompts.append(system) or "Que dia otimo!"
-    )
-
-    resposta = client.post(
-        _url_proxima(radio_config.id, programa.id),
-        json={"historico": [], "total_falas": 3},
-        headers=auth_headers(account.id),
-    )
-    assert resposta.status_code == 200
-    assert "[excited]" not in prompts[0]
-
-
 def test_primeira_frase_e_ultima_frase_ignoram_tag_v3():
     texto = "[excited] Bom dia, ouvintes! Hoje o dia promete. [calm] Vamos com calma no comeco."
     assert _primeira_frase(texto) == "Bom dia, ouvintes!"
@@ -3207,8 +3187,9 @@ def test_preferencias_da_voz_chegam_aos_tres_caminhos_de_audio(
         assert resposta.content == b'audio'
     assert len(chamadas) == 3
     for chamada in chamadas:
-        assert {k: chamada[k] for k in ('eh_clonada', 'modelo', 'perfil', 'formato', 'pronuncias')} == {
-            'eh_clonada': False, 'modelo': 'eleven_multilingual_v2', 'perfil': 'natural',
+        assert 'modelo' not in chamada
+        assert {k: chamada[k] for k in ('eh_clonada', 'perfil', 'formato', 'pronuncias')} == {
+            'eh_clonada': False, 'perfil': 'natural',
             'formato': 'mp3_44100_192', 'pronuncias': {'Locufy': 'Locufai'},
         }
 

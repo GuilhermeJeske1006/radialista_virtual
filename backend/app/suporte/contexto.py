@@ -75,8 +75,8 @@ Vinhetagem também entram como blocos do roteiro. Um programa pode ter até dez 
 co-apresentadores. Dá pra descrever o programa em texto livre e usar "Ajustar com IA" para
 preencher os campos. Com a pesquisa ativada ("Pode pesquisar"), o radialista busca notícias
 recentes nas fontes indicadas. Tópicos como política e religião entram como proibidos por
-padrão em programas gerados por IA, a menos que o usuário peça o contrário. Cada programa usa
-um modelo de texto e um de voz, que definem o preço por hora (ver Plano e cobrança).
+padrão em programas gerados por IA, a menos que o usuário peça o contrário. Todos os programas usam
+o locutor padrão do Locufy, e o preço por hora varia conforme o tipo de programa (ver Plano e cobrança).
 Grade (tela Grade) mostra a semana inteira.
 
 # Vinhetagem

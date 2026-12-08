@@ -45,7 +45,7 @@ export default function VozConfigModal({ vozId, onFechar, onAtualizada }: { vozI
     }
     setOcupado(true);
     try {
-      await apiFetch(caminho, { method: "PATCH", body: JSON.stringify({ modelo: config.modelo, perfil: config.perfil, formato: config.formato, pronuncias: mapa }) });
+      await apiFetch(caminho, { method: "PATCH", body: JSON.stringify({ perfil: config.perfil, formato: config.formato, pronuncias: mapa }) });
       onAtualizada(); onFechar();
     } catch (e) { setErro(e instanceof ApiError ? e.message : "Falha ao salvar voz."); }
     finally { setOcupado(false); }
@@ -59,11 +59,6 @@ export default function VozConfigModal({ vozId, onFechar, onAtualizada }: { vozI
         <p className="text-sm text-fg/65">Tipo: {({ professional: "profissional", cloned: "clonagem instantânea", premade: "catálogo", generated: "criada por descrição" } as Record<string, string>)[config.categoria] ?? "não confirmado"}{config.idioma ? ` · ${config.idioma}` : ""}{config.sotaque ? ` · ${config.sotaque}` : ""}</p>
         {config.requer_verificacao && <p role="status" className="text-sm text-acento-claro">Voz aguardando verificação. Conclua a verificação na ElevenLabs e atualize o status aqui.</p>}
         <button type="button" onClick={atualizar} disabled={ocupado} className="text-sm text-acento-claro disabled:opacity-50">Atualizar status da voz</button>
-        <label className="block text-sm">Modelo de voz
-          <select className={campo} value={config.modelo ?? ""} disabled={ocupado} onChange={(e) => setConfig({ ...config, modelo: e.target.value || null })}>
-            <option value="">Padrão do servidor</option><option value="eleven_v4">Eleven v4 · expressivo, mais rápido</option><option value="eleven_v4_turbo">Eleven v4 Turbo · baixa latência</option><option value="eleven_v3">Eleven v3 · expressivo</option><option value="eleven_multilingual_v2">Multilingual v2 · consistente</option><option value="eleven_flash_v2_5">Flash v2.5 · geração rápida</option>
-          </select>
-        </label>
         <label className="block text-sm">Interpretação
           <select className={campo} value={config.perfil} disabled={ocupado} onChange={(e) => setConfig({ ...config, perfil: e.target.value as ConfiguracaoVoz["perfil"] })}>
             <option value="atual">Atual · acompanha o tipo de bloco</option><option value="natural">Neutra · ritmo normal e ajustes fixos</option>

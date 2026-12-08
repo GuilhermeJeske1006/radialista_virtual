@@ -248,18 +248,23 @@ def test_migracao_versionada_idempotente_sem_reprecificar(tmp_path):
 
 
 def test_amostra_estimada_nao_gasta_e_exige_autorizacao_da_conta(client, db_session, flex, auth_headers, account_factory):
-    r=client.post('/billing/amostras/estimar',json={'tipo':'llm','modelo':'texto','texto':'Olá'},headers=auth_headers(flex.id))
-    assert r.status_code==200
-    assert r.json()['limite_brl']>0
-    assert db_session.query(UsoIA).count()==0
-    outro=account_factory(email='amostra@teste.com',plano_status='ativo')
-    r=client.post('/billing/amostras/executar',json={'autorizacao':r.json()['autorizacao']},headers=auth_headers(outro.id))
-    assert r.status_code==400
-
-
-def test_escolha_modelos_nao_acessa_programa_outra_conta(client, db_session, flex, auth_headers):
-    r=client.put('/billing/modelos',json={'texto':'texto','programa_id':999},headers=auth_headers(flex.id))
-    assert r.status_code==404
+    db_session.add(TarifaIA(
+        id='tarifa-sonnet', tipo='llm', provedor='anthropic', modelo='claude-sonnet-5-5', versao='v1',
+        unidades={'entrada': {'preco': '2', 'divisor': '1000000'}, 'saida': {'preco': '10', 'divisor': '1000000'},
+                  'cache_write': {'preco': '2.5', 'divisor': '1000000'}, 'cache_read': {'preco': '0.1', 'divisor': '1000000'},
+                  'buscas': {'preco': '0.01', 'divisor': '1'}},
+        moeda='USD', cambio='5.5', acrescimo='100', vigente_desde=datetime.now(timezone.utc) - timedelta(days=1),
+    ))
+    db_session.commit()
+    r = client.post('/billing/amostras/estimar', json={'tipo': 'llm', 'modelo': 'claude-opus-5', 'texto': 'Olá'}, headers=auth_headers(flex.id))
+    assert r.status_code == 422
+    r = client.post('/billing/amostras/estimar', json={'tipo': 'llm', 'modelo': 'claude-sonnet-5-5', 'texto': 'Olá'}, headers=auth_headers(flex.id))
+    assert r.status_code == 200
+    assert r.json()['limite_brl'] > 0
+    assert db_session.query(UsoIA).count() == 0
+    outro = account_factory(email='amostra@teste.com', plano_status='ativo')
+    r = client.post('/billing/amostras/executar', json={'autorizacao': r.json()['autorizacao']}, headers=auth_headers(outro.id))
+    assert r.status_code == 400
 
 
 def test_credito_vinculado_nao_edita_uso_original(db_session, flex):

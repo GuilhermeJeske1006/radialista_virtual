@@ -57,6 +57,12 @@ export default function RoteiroBlocosEditor({
     setTexto("");
   }
 
+  function adicionarVarios(novosBlocos: string[]) {
+    const validos = novosBlocos.map((b) => b.trim()).filter(Boolean);
+    if (validos.length === 0) return;
+    onChange([...blocos, ...validos]);
+  }
+
   function inserirEm(indiceAlvo: number, payload: PayloadArraste) {
     const copia = [...blocos];
     if (payload.origem === "novo") {
@@ -347,9 +353,20 @@ export default function RoteiroBlocosEditor({
             <div className="space-y-3">
               {agruparPorCategoria(vinhetasFiltradas, categoriasVinheta).map(([categoria, itens]) => (
                 <div key={categoria.id ?? "sem-categoria-vinheta"}>
-                  <p className="text-[10px] font-mono font-medium text-fg/65 uppercase tracking-wide mb-1">
-                    {categoria.nome}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className="text-[10px] font-mono font-medium text-fg/65 uppercase tracking-wide">
+                      {categoria.nome}
+                    </p>
+                    {itens.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => adicionarVarios(itens.map((v) => `vinheta:${v.id}`))}
+                        className="text-[10px] font-medium text-acento-claro hover:text-acento-dim"
+                      >
+                        + todos ({itens.length})
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-1">
                     {itens.map((v) => {
                       const cor = corDoBloco(`vinheta:${v.id}`);
@@ -407,9 +424,20 @@ export default function RoteiroBlocosEditor({
             <div className="space-y-3">
               {agruparPorCategoria(patrocinadoresFiltrados, categoriasPropaganda).map(([categoria, itens]) => (
                 <div key={categoria.id ?? "sem-categoria-propaganda"}>
-                  <p className="text-[10px] font-mono font-medium text-fg/65 uppercase tracking-wide mb-1">
-                    {categoria.nome}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className="text-[10px] font-mono font-medium text-fg/65 uppercase tracking-wide">
+                      {categoria.nome}
+                    </p>
+                    {itens.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => adicionarVarios(itens.map((p) => `patrocinador:${p.id}`))}
+                        className="text-[10px] font-medium text-acento-claro hover:text-acento-dim"
+                      >
+                        + todos ({itens.length})
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-1">
                     {itens.map((p) => {
                       const cor = corDoBloco(`patrocinador:${p.id}`);

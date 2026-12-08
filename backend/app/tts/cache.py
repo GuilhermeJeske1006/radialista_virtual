@@ -19,8 +19,6 @@ from redis.exceptions import RedisError, WatchError
 from app.billing.contexto_ia import atual
 from app.config.redis_client import redis_client
 from app.config.settings import settings
-from app.billing.contexto_ia import modelo_efetivo
-from app.tts.modelos import MODELOS_SEM_CONTEXTO
 
 logger = logging.getLogger("radialista.tts.cache")
 MAX_BYTES = 2 * 1024 * 1024
@@ -32,12 +30,8 @@ def _chave(signature, args, kwargs):
     dados = dict(bound.arguments)
     for nome in ("timeout_segundos", "max_tentativas", "reutilizar_audio"):
         dados.pop(nome, None)
-    dados["modelo"] = dados.get("modelo") or modelo_efetivo("tts", settings.elevenlabs_model)
+    dados["modelo"] = dados.get("modelo") or settings.elevenlabs_model
     dados["voice_id"] = dados.get("voice_id") or settings.elevenlabs_voice_id
-    # v3 não recebe contexto anterior. Não deixar ele destruir o cache de
-    # patrocinadores/vinhetas que são idênticos na requisição ao provedor.
-    if dados["modelo"] in MODELOS_SEM_CONTEXTO:
-        dados["texto_anterior"] = None
     conta = atual.get()
     dados["conta"] = conta.id if conta else None
     dados["credencial"] = hashlib.sha256(settings.elevenlabs_api_key.encode()).hexdigest()

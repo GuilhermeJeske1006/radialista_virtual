@@ -3,8 +3,8 @@ import { consumoMensalEstimado, exibicoesPorMes, horasPorDia, horasPorMes, nomeM
 
 const programa = { horario_inicio: "06:00:00", horario_fim: "09:00:00", dias_semana: [], data_especifica: null };
 const combinacao = {
-  id: "premium", nome: "Premium", descricao: "", limitacoes: "", recomendada: true,
-  modelo_texto: "claude-opus-5", modelo_voz: "eleven_v3", preco_hora_brl: 2,
+  id: "locufy", nome: "Locufy", descricao: "", limitacoes: "", recomendada: true,
+  modelo_texto: "claude-sonnet-5-5", modelo_voz: "eleven_v4", preco_hora_brl: 2,
 };
 
 describe("estimativa mensal pelo horário do programa", () => {
@@ -27,7 +27,8 @@ describe("estimativa mensal pelo horário do programa", () => {
 });
 
 it("nomes legíveis e valores pequenos com precisão", () => {
-  expect(nomeModelo("eleven_flash_v2_5")).toBe("ElevenLabs Flash 2.5");
+  expect(nomeModelo("claude-sonnet-5-5")).toBe("Claude Sonnet 5.5");
+  expect(nomeModelo("eleven_v4")).toBe("ElevenLabs v4");
   expect(nomeModelo("desconhecido")).toBe("desconhecido");
   expect(reaisPreciso(0.0123)).toMatch(/0,0123/);
   expect(reaisPreciso(1.5)).toMatch(/1,50/);

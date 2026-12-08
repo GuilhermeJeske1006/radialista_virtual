@@ -28,10 +28,10 @@ def _llm(settings, modelo):
 def tarifas(settings):
     from app.billing.combinacoes import LIMITACAO_V4, MODELOS
     itens = []
-    for modelo in dict.fromkeys([settings.plano_modelo_texto, settings.llm_classification_model]):
+    for modelo in dict.fromkeys([settings.llm_model, settings.llm_classification_model]):
         descricao = MODELOS.get(modelo, {}).get("descricao") or "Classificações automáticas (tom, tema, músicas e intenção do ouvinte)."
         itens.append(("llm", "anthropic", modelo, _llm(settings, modelo), descricao, "Preço de lista da Anthropic."))
-    voz = settings.plano_modelo_voz
+    voz = settings.elevenlabs_model
     itens.append(("tts", "elevenlabs", voz, {"caracteres": {"preco": str(settings.ia_tarifas_tts[voz]), "divisor": "1000"}},
                   MODELOS.get(voz, {}).get("descricao", "Voz do locutor."), LIMITACAO_V4))
     itens.append(("stt", "elevenlabs", "scribe_v1", {"segundos": {"preco": str(settings.ia_stt_usd_hora), "divisor": "3600"}},

@@ -11,8 +11,8 @@ vi.mock("../VoiceSelect", () => ({
 
 const tarifa = { moeda: "USD", cambio: "5.5", acrescimo: "100", descricao: "Voz expressiva", limitacoes: "", exemplos: [] };
 const catalogo = [
-  { ...tarifa, id: "t1", tipo: "llm", modelo: "claude-opus-5", unidades: { entrada: { preco: "5", divisor: "1000000" } } },
-  { ...tarifa, id: "t2", tipo: "tts", modelo: "eleven_v3", unidades: { caracteres: { preco: "0.10", divisor: "1000" } } },
+  { ...tarifa, id: "t1", tipo: "llm", modelo: "claude-sonnet-5-5", unidades: { entrada: { preco: "2", divisor: "1000000" } } },
+  { ...tarifa, id: "t2", tipo: "tts", modelo: "eleven_v4", unidades: { caracteres: { preco: "0.10", divisor: "1000" } } },
 ];
 
 beforeEach(() => {
@@ -26,9 +26,9 @@ beforeEach(() => {
 
 it("mostra nomes e tarifas legíveis, sem ids técnicos", async () => {
   render(<TarifasModelos />);
-  const card = (await screen.findByRole("heading", { name: "ElevenLabs v3" })).closest("article")!;
+  const card = (await screen.findByRole("heading", { name: "ElevenLabs v4" })).closest("article")!;
   expect(within(card).getByText(/US\$\s0,10 por 1\.000 caracteres/)).toBeInTheDocument();
-  expect(screen.queryByText("eleven_v3")).not.toBeInTheDocument();
+  expect(screen.queryByText("eleven_v4")).not.toBeInTheDocument();
 });
 
 it("amostra de voz usa o seletor de vozes em vez de ID digitado", async () => {
@@ -39,7 +39,7 @@ it("amostra de voz usa o seletor de vozes em vez de ID digitado", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Escolher voz" }));
   await userEvent.click(screen.getByRole("button", { name: "Consultar estimativa" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/billing/amostras/estimar", {
-    method: "POST", body: JSON.stringify({ tipo: "tts", modelo: "eleven_v3", texto: "Bom dia", voz_id: "voz-1" }) }));
+    method: "POST", body: JSON.stringify({ tipo: "tts", modelo: "eleven_v4", texto: "Bom dia", voz_id: "voz-1" }) }));
   expect(await screen.findByText(/0,0123/)).toBeInTheDocument();
 });
 

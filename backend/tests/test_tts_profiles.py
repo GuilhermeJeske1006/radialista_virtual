@@ -52,11 +52,13 @@ def test_configuracao_por_conta_e_por_voz(client, account_factory, auth_headers,
     b = account_factory(email="b@test.com")
     voz = VOZES_DISPONIVEIS[0]["voz_id"]
     path = f"/tts/configuracao-voz/{voz}"
-    body = {"modelo": "eleven_multilingual_v2", "perfil": "natural", "formato": "mp3_44100_192", "pronuncias": {"Locufy": "Locufai"}}
+    body = {"perfil": "natural", "formato": "mp3_44100_192", "pronuncias": {"Locufy": "Locufai"}}
     assert client.patch(path, json=body, headers=auth_headers(a.id)).status_code == 200
     assert client.get(path, headers=auth_headers(a.id)).json()["pronuncias"] == body["pronuncias"]
     assert client.get(path, headers=auth_headers(b.id)).json()["pronuncias"] == {}
-    assert parametros_sintese(db_session, a.id, voz)["modelo"] == body["modelo"]
+    params_a = parametros_sintese(db_session, a.id, voz)
+    assert params_a["perfil"] == "natural" and params_a["formato"] == "mp3_44100_192"
+    assert "modelo" not in params_a
     assert "modelo" not in parametros_sintese(db_session, b.id, voz)
 
 
@@ -70,7 +72,7 @@ def test_nao_configura_voz_privada_de_outra_conta(client, account_factory, auth_
         assert method("/tts/configuracao-voz/privada", headers=auth_headers(b.id), **kwargs).status_code == 404
 
 
-@pytest.mark.parametrize("body", [{"modelo": "inexistente"}, {"pronuncias": {"a": "[laughs]"}}, {"pronuncias": {"a": ""}}, {"pronuncias": {"Foo": "bar", "foo": "baz"}}, {"formato": "pcm_44100"}])
+@pytest.mark.parametrize("body", [{"perfil": "inexistente"}, {"pronuncias": {"a": "[laughs]"}}, {"pronuncias": {"a": ""}}, {"pronuncias": {"Foo": "bar", "foo": "baz"}}, {"formato": "pcm_44100"}])
 def test_rejeita_perfil_invalido(client, account, auth_headers, body):
     voz = VOZES_DISPONIVEIS[0]["voz_id"]
     assert client.patch(f"/tts/configuracao-voz/{voz}", headers=auth_headers(account.id), json=body).status_code == 422

@@ -99,23 +99,23 @@ def test_cache_buffered_reutilizado_no_stream_e_invalida_parametros():
     assert b"".join(stream("Oi", voice_id="a")) == b"abc"
     buffered("Oi", voice_id="b")
     buffered("Oi", voice_id="a", formato="pcm")
-    buffered("Oi", voice_id="a", modelo="eleven_flash_v2_5")
+    buffered("Oi", voice_id="a", texto_anterior="Antes.")
     with contexto_conta(Conta()):
         buffered("Oi", voice_id="a")
     assert len(chamadas) == 5
 
 
-def test_cache_so_ignora_contexto_anterior_no_v3():
-    """v3 descarta previous_text; v4 envia, então o contexto precisa entrar na chave."""
+def test_cache_inclui_contexto_anterior_no_v4():
+    """Eleven v4 envia previous_text, então o contexto precisa entrar na chave de cache."""
     chamadas = []
     @cache_audio
     def buffered(texto, voice_id=None, modelo=None, formato="mp3", texto_anterior=None):
-        chamadas.append(modelo)
+        chamadas.append(texto_anterior)
         return b"abc"
-    for modelo in ("eleven_v3", "eleven_v4"):
-        buffered("Oi", voice_id="a", modelo=modelo, texto_anterior="Fala 1.")
-        buffered("Oi", voice_id="a", modelo=modelo, texto_anterior="Fala 2.")
-    assert chamadas == ["eleven_v3", "eleven_v4", "eleven_v4"]
+    buffered("Oi", voice_id="a", modelo="eleven_v4", texto_anterior="Fala 1.")
+    buffered("Oi", voice_id="a", modelo="eleven_v4", texto_anterior="Fala 2.")
+    buffered("Oi", voice_id="a", modelo="eleven_v4", texto_anterior="Fala 1.")
+    assert chamadas == ["Fala 1.", "Fala 2."]
 
 
 def test_stream_interrompido_nao_cacheia_audio_parcial():
@@ -282,10 +282,9 @@ def test_regeracao_explicita_pode_ignorar_cache():
     assert sintetizar("Oi", reutilizar_audio=False) == b"2"
 
 
-def test_consumo_http_isola_contas_e_mostra_alerta(client, account_factory, auth_headers, db_session, monkeypatch):
+def test_consumo_http_isola_contas_e_mostra_alerta(client, account_factory, auth_headers, db_session):
     conta1 = account_factory(email="custo1@teste.com")
     conta2 = account_factory(email="custo2@teste.com")
-    monkeypatch.setattr(settings, "ia_orcamentos_brl", {"starter": 10})
     db_session.add(ContaConsumo(account_id=conta1.id, limite=10_000_000, exposicao=9_000_000))
     db_session.commit()
     primeira = client.get("/billing/consumo-ia", headers=auth_headers(conta1.id)).json()
@@ -303,7 +302,7 @@ def test_conta_isenta_nao_mede_nem_bloqueia(monkeypatch):
     monkeypatch.setattr(settings, "ia_orcamento_bloquear", True)
     with contexto_conta(SimpleNamespace(id=2, plano="flex", cobranca_isenta=True)):
         assert atual.get().faturavel is False
-        assert consumo_ia.reservar("llm", "claude-opus-5", unidades_max={"entrada": 1}) is None
+        assert consumo_ia.reservar("llm", "claude-sonnet-5-5", unidades_max={"entrada": 1}) is None
 
 
 def test_identificar_conta_isenta_desliga_cobranca_da_request():

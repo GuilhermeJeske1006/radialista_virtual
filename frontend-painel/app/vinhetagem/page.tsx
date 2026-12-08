@@ -1,13 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../components/AppShell";
 import Modal from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import VoiceSelect from "../../components/VoiceSelect";
+import AudioDropzone from "../../components/AudioDropzone";
+import InserirNaProgramacaoModal from "../../components/InserirNaProgramacaoModal";
 import { apiFetch, apiFetchForm, apiFetchBlob, ApiError } from "../../lib/api";
-import { BibliotecaAudioItem, UsoVinheta, dadosFormVinheta, formatarDuracao, temAudio } from "../../lib/bibliotecaAudio";
+import {
+  ACCEPT_AUDIO,
+  BibliotecaAudioItem,
+  ItemInsercaoProgramacao,
+  UsoVinheta,
+  dadosFormPatrocinadoresLote,
+  dadosFormVinheta,
+  dadosFormVinhetaLote,
+  formatarDuracao,
+  temAudio,
+  validarArquivosAudio,
+} from "../../lib/bibliotecaAudio";
 import { CategoriaVinheta, Patrocinador, Radialista } from "../../lib/types";
 import { LocufySpin } from "../../components/LocufyLogo";
 
@@ -26,7 +39,7 @@ type FormInsercao = {
   nome: string;
   categoria_id: number | null;
   ativo: boolean;
-  arquivo: File | null;
+  arquivos: File[];
   cor: string;
   ordem: number;
   tipo_conteudo: "texto" | "audio";
@@ -42,10 +55,10 @@ function novaInsercaoVazia(tipo: "biblioteca" | "propaganda", categoriaId: numbe
     nome: "",
     categoria_id: categoriaId,
     ativo: true,
-    arquivo: null,
+    arquivos: [],
     cor: "",
     ordem: 0,
-    tipo_conteudo: "texto",
+    tipo_conteudo: tipo === "propaganda" ? "audio" : "texto",
     texto: "",
     voz_id: null,
     uso: "generica",
@@ -106,6 +119,16 @@ export default function VinhetagemPage() {
   const [paraExcluirInsercao, setParaExcluirInsercao] = useState<
     { tipo: "biblioteca"; item: BibliotecaAudioItem } | { tipo: "propaganda"; item: Patrocinador } | null
   >(null);
+  const [categoriaArrastando, setCategoriaArrastando] = useState<string | null>(null);
+  const [enviandoCategoria, setEnviandoCategoria] = useState<{ chave: string; quantidade: number } | null>(null);
+  const [bannerImportacao, setBannerImportacao] = useState<{
+    mensagem: string;
+    aviso?: string;
+    itens: ItemInsercaoProgramacao[];
+  } | null>(null);
+  const [itensParaProgramacao, setItensParaProgramacao] = useState<ItemInsercaoProgramacao[] | null>(null);
+  const [avisoSucesso, setAvisoSucesso] = useState("");
+  const inputsLoteRef = useRef<Record<string, HTMLInputElement | null>>({});
 
   function carregar() {
     setCarregando(true);
@@ -196,7 +219,7 @@ export default function VinhetagemPage() {
       nome: item.nome,
       categoria_id: item.categoria_id,
       ativo: item.ativo,
-      arquivo: null,
+      arquivos: [],
       cor: item.cor ?? "",
       ordem: item.ordem,
       tipo_conteudo: "texto",
@@ -213,7 +236,7 @@ export default function VinhetagemPage() {
       nome: p.nome,
       categoria_id: p.categoria_id,
       ativo: p.ativo,
-      arquivo: null,
+      arquivos: [],
       cor: "",
       ordem: 0,
       tipo_conteudo: p.tipo_conteudo,
@@ -223,40 +246,155 @@ export default function VinhetagemPage() {
     });
   }
 
+  async function importarEmLoteNaCategoria(
+    categoria: { id: number | null; nome: string; tipo: "biblioteca" | "propaganda" },
+    listaArquivos: FileList | File[]
+  ) {
+    const arquivos = Array.from(listaArquivos);
+    if (arquivos.length === 0) return;
+
+    const { validos, rejeitados } = validarArquivosAudio(arquivos);
+    const resumoRejeitados =
+      rejeitados.length > 0
+        ? `Ignorados: ${rejeitados.map((r) => `${r.arquivo.name} (${r.motivo})`).join(", ")}`
+        : undefined;
+
+    if (validos.length === 0) {
+      setErro(resumoRejeitados ?? "Nenhum arquivo de áudio válido selecionado.");
+      return;
+    }
+
+    const chave = chaveCategoria(categoria.id);
+    setErro("");
+    setAvisoSucesso("");
+    setEnviandoCategoria({ chave, quantidade: validos.length });
+
+    try {
+      let itensCriados: ItemInsercaoProgramacao[];
+      if (categoria.tipo === "biblioteca") {
+        const dados = dadosFormVinhetaLote(validos, { categoria_id: categoria.id });
+        const criados = await apiFetchForm<BibliotecaAudioItem[]>("/biblioteca-audio", dados, "POST");
+        itensCriados = criados.map((item) => ({
+          bloco: `vinheta:${item.id}`,
+          nome: item.nome,
+          tipo: "biblioteca",
+        }));
+      } else {
+        const dados = dadosFormPatrocinadoresLote(validos, categoria.id);
+        const criados = await apiFetchForm<Patrocinador[]>("/patrocinadores/lote", dados, "POST");
+        itensCriados = criados.map((item) => ({
+          bloco: `patrocinador:${item.id}`,
+          nome: item.nome,
+          tipo: "propaganda",
+        }));
+      }
+
+      setBannerImportacao({
+        mensagem: `${itensCriados.length} áudio${itensCriados.length === 1 ? "" : "s"} importado${
+          itensCriados.length === 1 ? "" : "s"
+        } em "${categoria.nome}".`,
+        aviso: resumoRejeitados,
+        itens: itensCriados,
+      });
+      carregar();
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : "Erro ao importar áudios em lote");
+    } finally {
+      setEnviandoCategoria(null);
+    }
+  }
+
   async function salvarInsercao(e: React.FormEvent) {
     e.preventDefault();
     if (!formInsercao) return;
     setSalvando(true);
     setErro("");
+    setAvisoSucesso("");
 
-    const dados = new FormData();
-    dados.set("nome", formInsercao.nome);
-    if (formInsercao.categoria_id !== null) dados.set("categoria_id", String(formInsercao.categoria_id));
+    const nomeCategoria =
+      categorias.find((c) => c.id === formInsercao.categoria_id)?.nome ?? "Sem categoria";
 
     try {
+      let novosItens: ItemInsercaoProgramacao[] = [];
+
       if (formInsercao.tipo === "biblioteca") {
-        const corpoVinheta = dadosFormVinheta(formInsercao, formInsercao.id === null);
         if (formInsercao.id === null) {
-          if (!formInsercao.arquivo) throw new ApiError(400, "Selecione um arquivo de áudio");
-          await apiFetchForm<BibliotecaAudioItem[]>("/biblioteca-audio", corpoVinheta, "POST");
+          if (formInsercao.arquivos.length === 0) {
+            throw new ApiError(400, "Selecione ao menos um arquivo de áudio");
+          }
+          const { validos, rejeitados } = validarArquivosAudio(formInsercao.arquivos);
+          if (rejeitados.length > 0) {
+            throw new ApiError(
+              400,
+              `Arquivo inválido: ${rejeitados.map((r) => `${r.arquivo.name} (${r.motivo})`).join(", ")}`
+            );
+          }
+          const corpoVinheta = dadosFormVinhetaLote(validos, {
+            nome: formInsercao.nome,
+            categoria_id: formInsercao.categoria_id,
+            cor: formInsercao.cor,
+            uso: formInsercao.uso,
+          });
+          const criados = await apiFetchForm<BibliotecaAudioItem[]>("/biblioteca-audio", corpoVinheta, "POST");
+          novosItens = criados.map((item) => ({
+            bloco: `vinheta:${item.id}`,
+            nome: item.nome,
+            tipo: "biblioteca",
+          }));
         } else {
+          const corpoVinheta = dadosFormVinheta(
+            { ...formInsercao, arquivo: formInsercao.arquivos[0] ?? null },
+            false
+          );
           await apiFetchForm<BibliotecaAudioItem>(`/biblioteca-audio/${formInsercao.id}`, corpoVinheta, "PUT");
         }
+      } else if (
+        formInsercao.id === null &&
+        formInsercao.tipo_conteudo === "audio" &&
+        formInsercao.arquivos.length > 1
+      ) {
+        const { validos, rejeitados } = validarArquivosAudio(formInsercao.arquivos);
+        if (rejeitados.length > 0) {
+          throw new ApiError(
+            400,
+            `Arquivo inválido: ${rejeitados.map((r) => `${r.arquivo.name} (${r.motivo})`).join(", ")}`
+          );
+        }
+        const dadosLote = dadosFormPatrocinadoresLote(validos, formInsercao.categoria_id);
+        const criados = await apiFetchForm<Patrocinador[]>("/patrocinadores/lote", dadosLote, "POST");
+        novosItens = criados.map((item) => ({
+          bloco: `patrocinador:${item.id}`,
+          nome: item.nome,
+          tipo: "propaganda",
+        }));
       } else {
+        const dados = new FormData();
+        dados.set("nome", formInsercao.nome);
+        if (formInsercao.categoria_id !== null) dados.set("categoria_id", String(formInsercao.categoria_id));
         dados.set("tipo_conteudo", formInsercao.tipo_conteudo);
         if (formInsercao.tipo_conteudo === "texto") {
           dados.set("texto", formInsercao.texto);
           if (formInsercao.voz_id) dados.set("voz_id", formInsercao.voz_id);
-        } else if (formInsercao.arquivo) {
-          dados.set("arquivo", formInsercao.arquivo);
+        } else if (formInsercao.arquivos[0]) {
+          dados.set("arquivo", formInsercao.arquivos[0]);
         }
         if (formInsercao.id !== null) dados.set("ativo", String(formInsercao.ativo));
 
         if (formInsercao.id === null) {
-          await apiFetchForm<Patrocinador>("/patrocinadores", dados, "POST");
+          const criado = await apiFetchForm<Patrocinador>("/patrocinadores", dados, "POST");
+          novosItens = [{ bloco: `patrocinador:${criado.id}`, nome: criado.nome, tipo: "propaganda" }];
         } else {
           await apiFetchForm<Patrocinador>(`/patrocinadores/${formInsercao.id}`, dados, "PUT");
         }
+      }
+
+      if (novosItens.length > 0) {
+        setBannerImportacao({
+          mensagem: `${novosItens.length} item${novosItens.length === 1 ? "" : "s"} adicionado${
+            novosItens.length === 1 ? "" : "s"
+          } em "${nomeCategoria}".`,
+          itens: novosItens,
+        });
       }
       setFormInsercao(null);
       carregar();
@@ -295,12 +433,12 @@ export default function VinhetagemPage() {
     <AppShell title="Vinhetagem" maxWidthClassName="max-w-6xl">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
         <p className="text-sm text-fg/65 max-w-2xl">
-          Crie categorias (cada uma já marcada como biblioteca ou propaganda) e adicione as inserções dentro de cada
-          uma — o tipo é sempre o da categoria escolhida. Vinhetas de biblioteca aparecem como botões no cartwall do{" "}
+          Arraste vários áudios direto sobre qualquer categoria (Vinhetas, Efeitos Sonoros, Comerciais…) para importar
+          em lote. Vinhetas de biblioteca aparecem no cartwall do{" "}
           <Link href="/live" className="text-acento-claro underline hover:text-acento-dim">
             Ao Vivo
           </Link>
-          ; para tocar vinhetas e propagandas na programação, adicione-as como blocos no roteiro de cada programa.
+          ; use &quot;Na programação&quot; para inserir áudios em programas existentes sem editar um por um.
         </p>
         <div className="flex flex-wrap gap-2 shrink-0">
           <button
@@ -313,7 +451,47 @@ export default function VinhetagemPage() {
         </div>
       </div>
 
-      {erro && <p className="text-sm text-laranja mb-4">{erro}</p>}
+      {erro && <p role="alert" className="text-sm text-laranja mb-4">{erro}</p>}
+      {avisoSucesso && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-ciano/40 bg-ciano/10 px-4 py-3 mb-4 text-sm text-fg">
+          <span>{avisoSucesso}</span>
+          <button
+            type="button"
+            onClick={() => setAvisoSucesso("")}
+            aria-label="Fechar aviso"
+            className="shrink-0 text-xs font-medium text-fg/65 hover:text-fg"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {bannerImportacao && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-acento-claro/40 bg-acento/10 px-4 py-3 mb-5 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-fg">{bannerImportacao.mensagem}</p>
+            {bannerImportacao.aviso && (
+              <p className="text-xs text-laranja mt-0.5">{bannerImportacao.aviso}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setItensParaProgramacao(bannerImportacao.itens)}
+              className="rounded-xl bg-brand-500 px-3.5 py-1.5 text-xs font-medium text-on-brand hover:bg-brand-600 transition-transform duration-100 active:scale-[0.98]"
+            >
+              Inserir na programação…
+            </button>
+            <button
+              type="button"
+              onClick={() => setBannerImportacao(null)}
+              aria-label="Fechar resumo da importação"
+              className="rounded-lg px-2 py-1 text-xs text-fg/65 hover:text-fg"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       {carregando ? (
         <p className="flex items-center gap-2 text-sm text-fg/65">
@@ -359,10 +537,66 @@ export default function VinhetagemPage() {
               setPaginas((atual) => ({ ...atual, [chave]: pagina }));
             }
 
+            const itensProgramaveis: ItemInsercaoProgramacao[] = itensDaCategoria
+              .filter((entrada) =>
+                entrada.tipo === "biblioteca"
+                  ? entrada.item.ativo && temAudio(entrada.item)
+                  : entrada.item.ativo
+              )
+              .map((entrada) => ({
+                bloco:
+                  entrada.tipo === "biblioteca"
+                    ? `vinheta:${entrada.item.id}`
+                    : `patrocinador:${entrada.item.id}`,
+                nome: entrada.item.nome,
+                tipo: entrada.tipo,
+              }));
+
+            const aceitaArraste = categoria.tipo !== null;
+            const arrastandoAqui = aceitaArraste && categoriaArrastando === chave;
+            const enviandoAqui = enviandoCategoria?.chave === chave;
+
             return (
               <section
                 key={categoriaId ?? "sem-categoria"}
-                className="bg-surface rounded-3xl border border-border-strong shadow-theme-xs p-5"
+                data-testid={`categoria-card-${chave}`}
+                onDragOver={
+                  aceitaArraste
+                    ? (e) => {
+                        if (e.dataTransfer.types.includes("Files")) {
+                          e.preventDefault();
+                          setCategoriaArrastando(chave);
+                        }
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  aceitaArraste
+                    ? (e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                          setCategoriaArrastando((atual) => (atual === chave ? null : atual));
+                        }
+                      }
+                    : undefined
+                }
+                onDrop={
+                  aceitaArraste
+                    ? (e) => {
+                        if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+                        e.preventDefault();
+                        setCategoriaArrastando(null);
+                        void importarEmLoteNaCategoria(
+                          { id: categoriaId, nome: categoria.nome, tipo: categoria.tipo! },
+                          e.dataTransfer.files
+                        );
+                      }
+                    : undefined
+                }
+                className={`bg-surface rounded-3xl border shadow-theme-xs p-5 transition-all duration-150 ease-out ${
+                  arrastandoAqui
+                    ? "border-acento-claro bg-acento/10 ring-2 ring-acento-claro/25"
+                    : "border-border-strong"
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-y-2 mb-4">
                   <div className="flex items-center gap-2">
@@ -372,8 +606,20 @@ export default function VinhetagemPage() {
                         {categoria.tipo === "biblioteca" ? "Biblioteca" : "Propaganda"}
                       </span>
                     )}
+                    {itensDaCategoria.length > 0 && (
+                      <span className="font-mono text-xs text-fg/55">{itensDaCategoria.length}</span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
+                    {itensProgramaveis.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setItensParaProgramacao(itensProgramaveis)}
+                        className="text-xs font-medium text-ciano hover:text-ciano/80"
+                      >
+                        Na programação ({itensProgramaveis.length})
+                      </button>
+                    )}
                     {categoriaId !== null && categoria.tipo && (
                       <>
                         <button
@@ -401,6 +647,51 @@ export default function VinhetagemPage() {
                     )}
                   </div>
                 </div>
+
+                {aceitaArraste && (
+                  <div className="mb-3">
+                    <input
+                      ref={(el) => {
+                        inputsLoteRef.current[chave] = el;
+                      }}
+                      type="file"
+                      multiple
+                      accept={ACCEPT_AUDIO}
+                      aria-label={`Importar vários áudios em ${categoria.nome}`}
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void importarEmLoteNaCategoria(
+                            { id: categoriaId, nome: categoria.nome, tipo: categoria.tipo! },
+                            e.target.files
+                          );
+                          e.target.value = "";
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      disabled={enviandoAqui}
+                      onClick={() => inputsLoteRef.current[chave]?.click()}
+                      className={`w-full rounded-2xl border border-dashed px-4 py-2.5 text-center text-xs transition-all duration-150 ease-out ${
+                        arrastandoAqui
+                          ? "border-acento-claro bg-acento/15 font-medium text-fg"
+                          : "border-border-strong/80 bg-bg/40 text-fg/65 hover:border-acento-claro/50 hover:bg-fg/5 hover:text-fg"
+                      }`}
+                    >
+                      {enviandoAqui ? (
+                        <span className="inline-flex items-center gap-2 text-fg">
+                          <LocufySpin size={14} /> Enviando {enviandoCategoria.quantidade} áudio
+                          {enviandoCategoria.quantidade === 1 ? "" : "s"}…
+                        </span>
+                      ) : arrastandoAqui ? (
+                        `Solte os áudios para adicionar em "${categoria.nome}"`
+                      ) : (
+                        `Arraste vários áudios aqui ou clique para importar em "${categoria.nome}" (mp3, m4a, wav, ogg)`
+                      )}
+                    </button>
+                  </div>
+                )}
 
                 {itensDaCategoria.length === 0 ? (
                   <p className="text-sm text-fg/65">Nada cadastrado nessa categoria.</p>
@@ -454,6 +745,23 @@ export default function VinhetagemPage() {
                           <span className="shrink-0 font-mono text-xs text-fg/65">
                             {formatarDuracao(entrada.item.duracao_segundos)}
                           </span>
+                          {temAudio(entrada.item) && entrada.item.ativo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setItensParaProgramacao([
+                                  {
+                                    bloco: `vinheta:${entrada.item.id}`,
+                                    nome: entrada.item.nome,
+                                    tipo: "biblioteca",
+                                  },
+                                ])
+                              }
+                              className="shrink-0 text-xs font-medium text-ciano hover:text-ciano/80"
+                            >
+                              Programação
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => editarVinheta(entrada.item)}
@@ -487,6 +795,23 @@ export default function VinhetagemPage() {
                                 : `Áudio${entrada.item.audio_nome_original ? ` · ${entrada.item.audio_nome_original}` : ""}`}
                             </p>
                           </div>
+                          {entrada.item.ativo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setItensParaProgramacao([
+                                  {
+                                    bloco: `patrocinador:${entrada.item.id}`,
+                                    nome: entrada.item.nome,
+                                    tipo: "propaganda",
+                                  },
+                                ])
+                              }
+                              className="shrink-0 text-xs font-medium text-ciano hover:text-ciano/80"
+                            >
+                              Programação
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => editarPropaganda(entrada.item)}
@@ -612,12 +937,23 @@ export default function VinhetagemPage() {
               <input
                 id="vinhetagem-nome"
                 type="text"
-                required
+                required={
+                  formInsercao.id !== null ||
+                  (formInsercao.tipo === "propaganda" && formInsercao.tipo_conteudo === "texto") ||
+                  formInsercao.arquivos.length <= 1
+                }
                 value={formInsercao.nome}
                 onChange={(e) => setFormInsercao({ ...formInsercao, nome: e.target.value })}
                 className={inputClass}
                 placeholder={formInsercao.tipo === "biblioteca" ? "Ex.: Vinheta de abertura" : "Ex.: Mercado Bom Preço"}
               />
+              {formInsercao.id === null &&
+                (formInsercao.tipo === "biblioteca" || formInsercao.tipo_conteudo === "audio") &&
+                formInsercao.arquivos.length > 1 && (
+                  <p className="text-xs text-fg/65 mt-1.5">
+                    Vários arquivos selecionados: cada item usa o nome do próprio arquivo.
+                  </p>
+                )}
             </div>
 
             <div>
@@ -658,17 +994,20 @@ export default function VinhetagemPage() {
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="vinhetagem-arquivo-de-audio-mp3" className={labelClass}>Arquivo de áudio (mp3, m4a, wav ou ogg, até 15MB)</label>
-                  <input
+                  <label htmlFor="vinhetagem-arquivo-de-audio-mp3" className={labelClass}>
+                    {formInsercao.id === null ? "Arquivos de áudio" : "Arquivo de áudio"} (mp3, m4a, wav ou ogg, até 15MB cada)
+                  </label>
+                  <AudioDropzone
                     id="vinhetagem-arquivo-de-audio-mp3"
-                    type="file"
-                    accept="audio/*,.mp3,.m4a,.wav,.ogg"
-                    onChange={(e) => setFormInsercao({ ...formInsercao, arquivo: e.target.files?.[0] ?? null })}
-                    className={inputClass}
+                    arquivos={formInsercao.arquivos}
+                    onChange={(arquivos) => setFormInsercao({ ...formInsercao, arquivos })}
+                    multiple={formInsercao.id === null}
+                    hint={
+                      formInsercao.id !== null
+                        ? "Deixe em branco pra manter o áudio atual."
+                        : "Arraste vários arquivos ou clique para criar uma inserção para cada áudio."
+                    }
                   />
-                  <p className="text-xs text-fg/65 mt-1.5">
-                    {formInsercao.id !== null ? "Deixe em branco pra manter o áudio atual." : "Obrigatório."}
-                  </p>
                 </div>
                 <div>
                   <label htmlFor="vinhetagem-uso-no-ao-vivo" className={labelClass}>Uso no ao vivo</label>
@@ -746,19 +1085,20 @@ export default function VinhetagemPage() {
                   </div>
                 ) : (
                   <div>
-                    <label htmlFor="vinhetagem-arquivo-de-audio-mp3-2" className={labelClass}>Arquivo de áudio (mp3, m4a, wav ou ogg, até 15MB)</label>
-                    <input
+                    <label htmlFor="vinhetagem-arquivo-de-audio-mp3-2" className={labelClass}>
+                      {formInsercao.id === null ? "Arquivos de áudio" : "Arquivo de áudio"} (mp3, m4a, wav ou ogg, até 15MB cada)
+                    </label>
+                    <AudioDropzone
                       id="vinhetagem-arquivo-de-audio-mp3-2"
-                      type="file"
-                      accept="audio/*,.mp3,.m4a,.wav,.ogg"
-                      onChange={(e) => setFormInsercao({ ...formInsercao, arquivo: e.target.files?.[0] ?? null })}
-                      className={inputClass}
+                      arquivos={formInsercao.arquivos}
+                      onChange={(arquivos) => setFormInsercao({ ...formInsercao, arquivos })}
+                      multiple={formInsercao.id === null}
+                      hint={
+                        formInsercao.id !== null
+                          ? "Deixe em branco pra manter o áudio atual."
+                          : "Arraste vários comerciais ou clique para importar todos de uma vez."
+                      }
                     />
-                    <p className="text-xs text-fg/65 mt-1.5">
-                      {formInsercao.id !== null
-                        ? "Deixe em branco pra manter o áudio atual."
-                        : "Obrigatório pra propaganda em áudio."}
-                    </p>
                   </div>
                 )}
 
@@ -801,6 +1141,13 @@ export default function VinhetagemPage() {
         mensagem={`Excluir "${paraExcluirCategoria?.nome}"? As inserções dessa categoria passam pra "Sem categoria". Essa ação não pode ser desfeita.`}
         onConfirmar={() => paraExcluirCategoria && excluirCategoria(paraExcluirCategoria)}
         onCancelar={() => setParaExcluirCategoria(null)}
+      />
+
+      <InserirNaProgramacaoModal
+        open={itensParaProgramacao !== null}
+        onClose={() => setItensParaProgramacao(null)}
+        itens={itensParaProgramacao ?? []}
+        onConcluido={(msg) => setAvisoSucesso(msg)}
       />
 
       <ConfirmDialog

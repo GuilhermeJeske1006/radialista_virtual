@@ -98,114 +98,57 @@ def test_tts_habilitado_com_voice_id_explicito(monkeypatch):
     assert tts_client.tts_habilitado("voz-especifica") is True
 
 
-def test_construir_voice_settings_aplica_preset_do_tipo_bloco():
-    settings_musica = tts_client._construir_voice_settings("musica", None, "eleven_multilingual_v2", False)
-    settings_comentario = tts_client._construir_voice_settings("comentario", None, "eleven_multilingual_v2", False)
-    assert settings_musica["speed"] > settings_comentario["speed"]
+def test_construir_voice_settings_aplica_preset_do_tipo_bloco(monkeypatch):
+    monkeypatch.setattr(tts_client.random, "uniform", lambda a, b: 0.0)
+    settings_musica = tts_client._construir_voice_settings("musica", None, False)
+    settings_comentario = tts_client._construir_voice_settings("comentario", None, False)
+    assert settings_musica["stability"] < settings_comentario["stability"]
+    assert set(settings_musica) == {"stability", "similarity_boost"}
 
 
 @pytest.mark.parametrize("tipo_bloco", ["escalada", "servico", "plantao", "reporter", "encerramento"])
-def test_construir_voice_settings_categorias_de_noticia_tem_preset_proprio(tipo_bloco):
-    # Essas 5 categorias (ver _DESCRICAO_BLOCO/_PROSODIA_BLOCO em app.live.router) nao tinham
-    # entrada em _VOICE_SETTINGS_POR_TIPO e caiam so' no padrao generico -- confirma que agora
-    # cada uma difere do padrao em pelo menos uma dimensao.
-    resultado = tts_client._construir_voice_settings(tipo_bloco, None, "eleven_multilingual_v2", False)
+def test_construir_voice_settings_categorias_de_noticia_tem_preset_proprio(monkeypatch, tipo_bloco):
+    monkeypatch.setattr(tts_client.random, "uniform", lambda a, b: 0.0)
+    resultado = tts_client._construir_voice_settings(tipo_bloco, None, False)
     padrao = tts_client._VOICE_SETTINGS_PADRAO
-    assert any(resultado[chave] != pytest.approx(padrao[chave]) for chave in ("stability", "style", "speed"))
+    assert resultado["stability"] != pytest.approx(padrao["stability"])
 
 
 def test_construir_voice_settings_bloco_customizado_reconhece_prefixo(monkeypatch):
     monkeypatch.setattr(tts_client.random, "uniform", lambda a, b: 0.0)
-    a = tts_client._construir_voice_settings("Musica Vaneira", None, "eleven_multilingual_v2", False)
-    b = tts_client._construir_voice_settings("musica", None, "eleven_multilingual_v2", False)
+    a = tts_client._construir_voice_settings("Musica Vaneira", None, False)
+    b = tts_client._construir_voice_settings("musica", None, False)
     assert a == b
 
 
-def test_construir_voice_settings_clampa_valores(monkeypatch):
-    resultado = tts_client._construir_voice_settings("noticia", "calmo", "eleven_multilingual_v2", False)
+def test_construir_voice_settings_clampa_valores():
+    resultado = tts_client._construir_voice_settings("noticia", "calmo", False)
     assert 0.0 <= resultado["stability"] <= 1.0
-    assert 0.0 <= resultado["style"] <= 1.0
-    assert 0.7 <= resultado["speed"] <= 1.2
+    assert set(resultado) == {"stability", "similarity_boost"}
 
 
 def test_construir_voice_settings_clonada_forca_similarity_alto():
-    resultado = tts_client._construir_voice_settings("comentario", None, "eleven_multilingual_v2", True)
+    resultado = tts_client._construir_voice_settings("comentario", None, True)
     assert resultado["similarity_boost"] == tts_client._SIMILARITY_BOOST_CLONE
-    assert resultado["use_speaker_boost"] is True
+    assert set(resultado) == {"stability", "similarity_boost"}
 
 
-def test_construir_voice_settings_v3_remove_similarity_mesmo_clonada():
-    resultado = tts_client._construir_voice_settings("comentario", None, "eleven_v3", True)
-    assert "similarity_boost" not in resultado
-    assert "use_speaker_boost" not in resultado
-
-
-def test_sintetizar_audio_clonada_usa_mesmo_modelo_do_catalogo(monkeypatch):
+def test_sintetizar_audio_clonada_usa_eleven_v4(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
     tts_client.sintetizar_audio("ola", eh_clonada=True)
     payload = fake.chamadas[0][2]["json"]
-    assert payload["model_id"] == "eleven_v3"
-    assert "similarity_boost" not in payload["voice_settings"]
+    assert payload["model_id"] == "eleven_v4"
+    assert set(payload["voice_settings"]) == {"stability", "similarity_boost"}
+    assert payload["voice_settings"]["similarity_boost"] == 0.8
 
 
-@pytest.mark.parametrize("eh_clonada", [False, True])
-@pytest.mark.parametrize("tipo_bloco,tom", [("musica", "energico"), ("noticia", "calmo")])
-@pytest.mark.parametrize("streaming", [False, True])
-def test_flash_envia_perfil_proprio_sem_deltas_do_v3(monkeypatch, eh_clonada, tipo_bloco, tom, streaming):
-    _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_flash_v2_5")
-    monkeypatch.setattr(tts_client.random, "uniform", lambda a, b: 0.0)
-    fake = _FakeStreamClient([_FakeStreamResponse()]) if streaming else _FakeClient([_FakeResponse()])
-    monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-    parametros = dict(tipo_bloco=tipo_bloco, tom=tom, eh_clonada=eh_clonada, texto_anterior="Fala anterior.")
-    if streaming:
-        list(tts_client.sintetizar_audio_stream("Ola ouvintes!", **parametros))
-    else:
-        tts_client.sintetizar_audio("Ola ouvintes!", **parametros)
-    payload = fake.chamadas[0][2]["json"]
-    assert payload["model_id"] == "eleven_flash_v2_5"
-    assert payload["voice_settings"] == {
-        "stability": 0.42 if tom == "energico" else 0.58, "similarity_boost": 0.75, "style": 0.0,
-        "use_speaker_boost": True, "speed": 1.04 if tom == "energico" else 0.96,
-    }
-    assert payload["previous_text"] == "Fala anterior."
-    assert payload["language_code"] == "pt"
-
-
-def test_sintetizar_audio_v3_nao_manda_previous_text(monkeypatch):
-    """eleven_v3 devolve 400 (unsupported_model) se previous_text for mandado -- ver
-    comentario em sintetizar_audio. texto_anterior deve ser descartado nesse modelo."""
-    _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
-    fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
-    monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-
-    tts_client.sintetizar_audio("ola", texto_anterior="fala anterior")
-    payload = fake.chamadas[0][2]["json"]
-    assert "previous_text" not in payload
-
-
-def test_sintetizar_audio_v2_manda_previous_text(monkeypatch):
-    _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_multilingual_v2")
-    fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
-    monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-
-    tts_client.sintetizar_audio("ola", texto_anterior="fala anterior")
-    payload = fake.chamadas[0][2]["json"]
-    assert payload["previous_text"] == "fala anterior"
-
-
-@pytest.mark.parametrize("modelo", ["eleven_v4", "eleven_v4_turbo"])
-def test_v4_le_roteiro_do_v3_e_recebe_contexto(modelo):
-    """v4 aceita as mesmas tags do v3 e, ao contrario dele, previous_text -- medido na API."""
+def test_v4_le_roteiro_e_recebe_contexto():
     _, payload = tts_client._preparar_sintese(
-        "Olá! [laughs] Que dia...... [surpreso] Bora.", "comentario", "calmo", True, "Fala anterior.", modelo)
-    assert payload["model_id"] == modelo
+        "Olá! [laughs] Que dia...... [surpreso] Bora.", "comentario", "calmo", True, "Fala anterior.")
+    assert payload["model_id"] == "eleven_v4"
     # [laughs] sai (risada sintética no meio da fala); sem emoção do roteiro, entra a do tom.
     assert payload["text"] == "[calm] Olá! Que dia [pause] Bora."
     assert payload["previous_text"] == "Fala anterior."
@@ -215,16 +158,12 @@ def test_v4_le_roteiro_do_v3_e_recebe_contexto(modelo):
 
 
 def test_v4_sem_tag_inline_mantem_tag_por_tom():
-    _, payload = tts_client._preparar_sintese("Boa noite.", "comentario", "calmo", False, None, "eleven_v4")
+    _, payload = tts_client._preparar_sintese("Boa noite.", "comentario", "calmo", False, None)
     assert payload["text"] == "[calm] Boa noite."
 
 
-def test_sintetizar_audio_v3_converte_reticencias_duplas_em_pause(monkeypatch):
-    """"......" (troca de assunto, ver prompt em app.live.router) nao gera pausa nenhuma no
-    eleven_v3 -- medido na API real, mesma duracao que um ".". A tag [pause] e' o que
-    realmente funciona, entao a reticencia dupla e' convertida antes de mandar pro v3."""
+def test_sintetizar_audio_converte_reticencias_duplas_em_pause(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -234,9 +173,8 @@ def test_sintetizar_audio_v3_converte_reticencias_duplas_em_pause(monkeypatch):
     assert "......" not in payload["text"]
 
 
-def test_sintetizar_audio_v3_preserva_reticencia_simples(monkeypatch):
+def test_sintetizar_audio_preserva_reticencia_simples(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -246,21 +184,8 @@ def test_sintetizar_audio_v3_preserva_reticencia_simples(monkeypatch):
     assert "..." in payload["text"]
 
 
-def test_sintetizar_audio_v2_nao_converte_reticencias(monkeypatch):
+def test_sintetizar_audio_preserva_tag_permitida(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_multilingual_v2")
-    fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
-    monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-
-    tts_client.sintetizar_audio("Bom dia ouvintes...... Vamos falar de futebol.")
-    payload = fake.chamadas[0][2]["json"]
-    assert "[pause]" not in payload["text"]
-    assert "......" in payload["text"]
-
-
-def test_sintetizar_audio_v3_preserva_tag_permitida(monkeypatch):
-    _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -269,9 +194,8 @@ def test_sintetizar_audio_v3_preserva_tag_permitida(monkeypatch):
     assert "[excited]" in payload["text"]
 
 
-def test_sintetizar_audio_v3_remove_tag_fora_da_whitelist(monkeypatch):
+def test_sintetizar_audio_remove_tag_fora_da_whitelist(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -281,11 +205,10 @@ def test_sintetizar_audio_v3_remove_tag_fora_da_whitelist(monkeypatch):
     assert "Nao acredito nessa noticia." in payload["text"]
 
 
-def test_sintetizar_audio_v3_tag_inline_suprime_tag_por_tom(monkeypatch):
+def test_sintetizar_audio_tag_inline_suprime_tag_por_tom(monkeypatch):
     """Fala que ja vem com tag de emocao do LLM nao deve levar tambem o prefixo estatico
     [calm] do tom classificado -- evita empilhar duas instrucoes de emocao conflitantes."""
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -294,9 +217,8 @@ def test_sintetizar_audio_v3_tag_inline_suprime_tag_por_tom(monkeypatch):
     assert payload["text"].count("[") == 1
 
 
-def test_sintetizar_audio_v3_sem_tag_inline_mantem_tag_por_tom(monkeypatch):
+def test_sintetizar_audio_sem_tag_inline_mantem_tag_por_tom(monkeypatch):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -305,23 +227,8 @@ def test_sintetizar_audio_v3_sem_tag_inline_mantem_tag_por_tom(monkeypatch):
     assert payload["text"].startswith("[calm]")
 
 
-def test_sintetizar_audio_v2_remove_tags_do_roteiro_v3(monkeypatch):
-    _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_multilingual_v2")
-    fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
-    monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-
-    tts_client.sintetizar_audio("[surpreso] Ola ouvintes.")
-    payload = fake.chamadas[0][2]["json"]
-    assert "[surpreso]" not in payload["text"]
-
-
 def test_sintetizar_audio_converte_valor_monetario_por_extenso(monkeypatch):
-    """Texto de patrocinador (ver Patrocinador.texto em app.live.router) e' fixo e nunca passa
-    pelo LLM -- a instrucao de prompt "escreva numero por extenso" nao alcanca esse texto, entao
-    o TTS precisa converter "R$" sozinho, em qualquer modelo (nao so' v3)."""
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_multilingual_v2")
     fake = _FakeClient([_FakeResponse(status_code=200, content=b"mp3-data")])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
 
@@ -444,7 +351,6 @@ def test_clone_multiplos_arquivos_preserva_verificacao(monkeypatch):
     assert fake.chamadas[0][2]["files"] == [("files", a) for a in amostras]
 
 
-@pytest.mark.parametrize("modelo", ["eleven_v3", "eleven_v4"])
 @pytest.mark.parametrize("texto,esperado", [
     # Troca de emoção no meio da fala: a voz salta de tom (docs/benchmarks/2026-11-23-entrega-voz).
     ("[calm] Rádio Vila Ventura, Marta aqui, [excited] companhia para o seu dia!",
@@ -459,20 +365,19 @@ def test_clone_multiplos_arquivos_preserva_verificacao(monkeypatch):
     ("[laughs] Eu achava mania. [sighs] Era estratégia pura.", "Eu achava mania. Era estratégia pura."),
     ("[excited] Olha só! [whispers] segredo [sarcastic] claro.", "[excited] Olha só! segredo claro."),
 ])
-def test_direcao_vocal_so_abre_a_fala(modelo, texto, esperado):
-    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None, modelo)
+def test_direcao_vocal_so_abre_a_fala(texto, esperado):
+    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None)
     assert payload["text"] == esperado
 
 
 def test_direcao_do_roteiro_prevalece_sobre_a_do_tom():
     _, payload = tts_client._preparar_sintese("Frase de contingência. [excited] Bom dia!", "comentario", "calmo",
-                                              False, None, "eleven_v3")
+                                              False, None)
     assert payload["text"] == "[excited] Frase de contingência. Bom dia!"
 
 
 @pytest.mark.parametrize("texto,esperado", [
-    # Reticência dupla emendando a mesma frase não vira [pause]: o v3 fecha a frase com cadência
-    # final antes da continuação ("Rádio Ipê Dourado. A viola...").
+    # Reticência dupla emendando a mesma frase não vira [pause].
     ("aqui na Rádio Ipê Dourado...... a viola que acompanha o seu dia.",
      "aqui na Rádio Ipê Dourado, a viola que acompanha o seu dia."),
     ("ela acompanha...... e acompanhar é coisa de quem gosta.", "ela acompanha, e acompanhar é coisa de quem gosta."),
@@ -493,8 +398,8 @@ def test_direcao_do_roteiro_prevalece_sobre_a_do_tom():
     ("O placar foi...... 3 a 1.", "O placar foi [pause] três a um."),
     ("E o sorteado de hoje é...... Wesley!", "E o sorteado de hoje é [pause] uésli!"),
 ])
-def test_v3_pausa_longa_so_entre_frases(texto, esperado):
-    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None, "eleven_v3",
+def test_v4_pausa_longa_so_entre_frases(texto, esperado):
+    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None,
                                               pronuncias={"Wesley": "uésli"})
     assert payload["text"] == esperado
 
@@ -506,7 +411,7 @@ def test_v3_pausa_longa_so_entre_frases(texto, esperado):
 ])
 def test_estimativa_conta_as_mesmas_pausas_que_o_tts_envia(texto):
     from app.live.orcamento import contar_pausas
-    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None, "eleven_v3",
+    _, payload = tts_client._preparar_sintese(texto, "comentario", "neutro", False, None,
                                               pronuncias={"Wesley": "uésli"})
     assert contar_pausas(texto) == payload["text"].count("[pause]")
 
@@ -521,33 +426,29 @@ def test_tags_espacos_acentos_e_aninhamento(texto, esperado):
 
 
 @pytest.mark.parametrize("streaming", [False, True])
-def test_modelo_e_perfil_por_voz_no_payload(monkeypatch, streaming):
+def test_perfil_e_formato_por_voz_no_payload(monkeypatch, streaming):
     _habilitar_elevenlabs(monkeypatch)
-    monkeypatch.setattr(tts_client.settings, "elevenlabs_model", "eleven_v3")
     fake = _FakeStreamClient([_FakeStreamResponse()]) if streaming else _FakeClient([_FakeResponse()])
     monkeypatch.setattr(tts_client.httpx, "Client", lambda **kwargs: fake)
-    kwargs = dict(modelo="eleven_multilingual_v2", perfil="natural", pronuncias={"Locufy": "Locufai"}, formato="mp3_44100_192", texto_anterior="Antes.")
+    kwargs = dict(perfil="natural", pronuncias={"Locufy": "Locufai"}, formato="mp3_44100_192", texto_anterior="Antes.")
     if streaming:
         list(tts_client.sintetizar_audio_stream("[calm] Locufy às 14:30", **kwargs))
     else:
         tts_client.sintetizar_audio("[calm] Locufy às 14:30", **kwargs)
     payload = fake.chamadas[0][2]["json"]
-    assert payload["model_id"] == "eleven_multilingual_v2"
-    assert payload["voice_settings"]["speed"] == 1
-    assert payload["voice_settings"]["stability"] == 0.5
+    assert payload["model_id"] == "eleven_v4"
+    assert payload["voice_settings"] == {"stability": 0.5, "similarity_boost": 0.75}
     assert "Locufai às catorze horas e trinta" in payload["text"]
-    assert "[calm]" not in payload["text"]
     assert "output_format=mp3_44100_192" in fake.chamadas[0][1]
     assert payload["previous_text"] == "Antes."
-    assert tts_client.settings.elevenlabs_model == "eleven_v3"
 
 
-def test_perfil_natural_v3_nao_tem_jitter_nem_calm_automatico():
-    _, a = tts_client._preparar_sintese("Olá", "comentario", "calmo", True, None, "eleven_v3", "natural")
-    _, b = tts_client._preparar_sintese("Olá", "comentario", "calmo", True, None, "eleven_v3", "natural")
+def test_perfil_natural_v4_nao_tem_jitter_nem_calm_automatico():
+    _, a = tts_client._preparar_sintese("Olá", "comentario", "calmo", True, None, perfil="natural")
+    _, b = tts_client._preparar_sintese("Olá", "comentario", "calmo", True, None, perfil="natural")
     assert a == b
     assert a["text"] == "Olá"
-    assert a["voice_settings"] == {"stability": 0.5, "style": 0, "speed": 1}
+    assert a["voice_settings"] == {"stability": 0.5, "similarity_boost": 0.8}
 
 
 def test_obter_preview_url_sem_api_key(monkeypatch):
@@ -613,11 +514,9 @@ def test_excluir_voz_clonada_chama_delete(monkeypatch):
     assert fake.chamadas[0][0] == "delete"
 
 
-@pytest.mark.parametrize('modelo,idioma', [('eleven_v4', 'pt'), ('eleven_v4_turbo', 'pt'), ('eleven_v3', 'pt'),
-                                           ('eleven_flash_v2_5', 'pt'), ('eleven_multilingual_v2', None)])
-def test_idioma_somente_em_modelos_compativeis(modelo, idioma):
-    _, payload = tts_client._preparar_sintese('Olá!', None, None, False, None, modelo=modelo)
-    assert payload.get('language_code') == idioma
+def test_idioma_portugues_sempre_enviado():
+    _, payload = tts_client._preparar_sintese('Olá!', None, None, False, None)
+    assert payload.get('language_code') == 'pt'
 
 
 @pytest.mark.parametrize('stream', [False, True])

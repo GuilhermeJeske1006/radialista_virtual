@@ -121,16 +121,10 @@ def _erro_de_credencial(exc: Exception):
 
 
 def criar_mensagem(client, **kwargs):
-    from app.billing.contexto_ia import modelo_efetivo
     if llm_indisponivel():
         # Falha rápida: sem reserva, sem chamada ao provedor, sem log por tentativa.
         raise HTTPException(503, MENSAGEM_SEM_CREDITO)
     model = kwargs["model"]
-    if model != settings.llm_classification_model:
-        model = kwargs["model"] = modelo_efetivo('llm', model)
-        if model.startswith('claude-haiku-4'):  # Haiku 4.5 não aceita estes parâmetros
-            kwargs.pop('thinking', None)
-            kwargs.pop('output_config', None)
     tarifas = settings.ia_tarifas_llm.get(model)
     if tarifas is None:
         raise HTTPException(503, "Tarifa do modelo de IA não configurada")
