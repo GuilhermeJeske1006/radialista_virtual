@@ -390,6 +390,24 @@ def test_buscar_musica_fundo_usa_genero_aleatorio(monkeypatch):
     assert resultado.video_id == "id1"
 
 
+def test_fundo_flashback_aceita_somente_synthwave_instrumental(monkeypatch):
+    monkeypatch.setattr(settings, "youtube_api_key", "fake-key")
+    itens = [
+        _item("samba", "Samba instrumental para rádio", "Canal Samba"),
+        _item("cantada", "Synthwave 80s vocal mix", "Canal Retro"),
+        _item("cama", "Synthwave 80s instrumental", "Canal Retro"),
+    ]
+    monkeypatch.setattr("app.live.music._buscar_itens", lambda query: itens)
+    monkeypatch.setattr("app.live.music._buscar_duracoes", lambda ids: {i["id"]["videoId"]: 180 for i in itens})
+    monkeypatch.setattr("app.live.music._buscar_metadados_musica", lambda video_id: {})
+    resultado = buscar_musica_fundo(["rock e MPB/pop nacional dos anos 70, 80 e 90"], flashback=True)
+    assert resultado.video_id == "cama"
+
+    monkeypatch.setattr("app.live.music._buscar_itens", lambda query: itens[:2])
+    assert buscar_musica_fundo(["samba"], flashback=True) is None
+    assert buscar_musica_fundo([], musica_escolhida="Samba instrumental", flashback=True) is None
+
+
 def test_buscar_musica_fundo_sem_generos_usa_query_generica(monkeypatch):
     capturado = {}
 

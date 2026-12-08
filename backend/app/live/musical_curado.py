@@ -386,13 +386,25 @@ def restringir_fatos(fala: str, historico: tuple[str, ...], nome_programa: str) 
 
 def candidatos(programa, artistas_recentes: set[str], titulos_tocados: set[str]) -> list[tuple[str, str]]:
     from app.live.music import titulo_ja_tocado
+    from app.live.classificacao import de
+
+    def fora_do_flashback(artista: str, titulo: str) -> bool:
+        if getattr(programa, "perfil_programacao", "") != PERFIL_LEGADO_FLASHBACK:
+            return False
+        ficha = de(artista, titulo)
+        if not ficha:
+            return False
+        genero = normalizar(ficha["genero"] or "")
+        ano = ficha["ano"] or ""
+        return any(estilo in genero for estilo in ("samba", "pagode")) or (ano.isdigit() and not 1970 <= int(ano) <= 1999)
+
     itens = []
     for entrada in getattr(programa, "musicas_permitidas", []) or []:
         if " - " in entrada:
             itens.append(tuple(entrada.split(" - ", 1)))
     if not itens and getattr(programa, "perfil_programacao", "") == PERFIL_LEGADO_FLASHBACK:
         itens = list(RESERVA)
-    return [(a, t) for a, t in itens if not titulo_ja_tocado(t, titulos_tocados)
+    return [(a, t) for a, t in itens if not fora_do_flashback(a, t) and not titulo_ja_tocado(t, titulos_tocados)
             and normalizar(a).replace(" ", "") not in artistas_recentes]
 
 

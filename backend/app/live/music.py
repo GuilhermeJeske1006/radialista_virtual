@@ -533,6 +533,8 @@ def buscar_musica(
     titulo_esperado: str | None = None,
     somente_estudio: bool = False,
     sinalizar_cota: bool = False,
+    genero_estrito: bool = False,
+    exigir_instrumental: bool = False,
 ) -> MusicaEncontrada | None:
     """Busca a musica priorizando versao de estudio; se nao achar, cai pra versao ao vivo.
 
@@ -604,7 +606,7 @@ def buscar_musica(
             return titulo_ja_tocado(titulo, titulos_tocados)
 
         def vocal_invalido(texto: str) -> bool:
-            return exigir_cantada and eh_instrumental(texto)
+            return (exigir_cantada and eh_instrumental(texto)) or (exigir_instrumental and not eh_instrumental(texto))
 
         def genero_invalido(texto_sem_acento: str) -> bool:
             if not respeitar_genero or not palavras_genero:
@@ -768,7 +770,7 @@ def buscar_musica(
     # de qualidade, nunca bloqueio duro (senao um genero onde todo resultado conhecido fica
     # abaixo do minimo ou so' tem versao muito longa disponivel para de tocar musica nenhuma).
     for respeitar_genero in (True, False):
-        if not palavras_genero and not respeitar_genero:
+        if (not palavras_genero or genero_estrito) and not respeitar_genero:
             break  # sem genero pedido, relaxar de novo e' repetir a mesma busca a toa.
         for respeitar_duracao in (True, False):
             for respeitar_limite_canal in (True, False):
@@ -812,15 +814,20 @@ def buscar_musica(
 
 
 def buscar_musica_fundo(
-    generos_musicais: list[str], bloqueados: list[str] | None = None, musica_escolhida: str | None = None
+    generos_musicais: list[str], bloqueados: list[str] | None = None, musica_escolhida: str | None = None,
+    flashback: bool = False,
 ) -> MusicaEncontrada | None:
     """Musica instrumental pra tocar em loop, baixinho, enquanto o locutor fala (sem vazio entre falas).
 
     musica_escolhida (opcional) e' a faixa especifica que o usuario escolheu pra fundo (ver
     Programa.musica_fundo_escolhida) -- usada como query exata em vez do sorteio por genero.
     """
+    if flashback and musica_escolhida and re.search(r"\b(samba|pagode)\b", _sem_acento(musica_escolhida.lower())):
+        return None
     if musica_escolhida:
         query = musica_escolhida
+    elif flashback:
+        query = "80s synthwave instrumental radio bed"
     elif generos_musicais:
         query = f"{random.choice(generos_musicais)} instrumental radio fundo"
     else:
@@ -831,7 +838,10 @@ def buscar_musica_fundo(
     # mix longo e' o resultado ESPERADO (ver docstring de _DURACAO_MAX_FUNDO_SEGUNDOS acima).
     return buscar_musica(
         query,
-        bloqueados=bloqueados,
+        genero="synthwave" if flashback and not musica_escolhida else None,
+        bloqueados=[*(bloqueados or []), "samba", "pagode"] if flashback else bloqueados,
         duracao_max_segundos=_DURACAO_MAX_FUNDO_SEGUNDOS,
         duracao_absoluta_max_segundos=None,
+        genero_estrito=flashback and not musica_escolhida,
+        exigir_instrumental=flashback and not musica_escolhida,
     )
