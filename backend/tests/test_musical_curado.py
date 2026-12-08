@@ -80,6 +80,18 @@ def test_reserva_nunca_cai_em_busca_generica(db_session, programa_flashback, mon
     assert len(chamadas) == 6 and all(k["somente_estudio"] for k in chamadas)
 
 
+def test_flashback_exclui_samba_e_obra_fora_da_epoca(programa_flashback):
+    programa_flashback.musicas_permitidas = [
+        "Chico Buarque - Apesar de Você",
+        "Gilberto Gil - Aquele Abraço",
+        "Madonna - Like a Prayer",
+    ]
+    assert flashback.candidatos(programa_flashback, set(), set()) == [("Madonna", "Like a Prayer")]
+    assert flashback.pedido_aprovado(programa_flashback, "Apesar de Você") is None
+    programa_flashback.perfil_programacao = "musical_curado"
+    assert ("Chico Buarque", "Apesar de Você") in flashback.candidatos(programa_flashback, set(), set())
+
+
 @pytest.mark.parametrize("cota", ["aberta", "esgota_na_busca", "esgotada"])
 def test_reserva_com_video_salvo_segundo_a_rotacao(db_session, programa_flashback, monkeypatch, cota):
     from app.config.redis_client import redis_client
@@ -278,7 +290,12 @@ def test_perfil_legado_flashback_continua_com_a_reserva_de_classicos(programa_fl
     programa_flashback.perfil_programacao = "flashback"
     programa_flashback.musicas_permitidas = []
     assert flashback.repertorio_curado(programa_flashback)
-    assert len(flashback.candidatos(programa_flashback, set(), set())) == len(flashback.RESERVA)
+    disponiveis = set(flashback.candidatos(programa_flashback, set(), set()))
+    assert set(flashback.RESERVA) - disponiveis == {
+        ("Jorge Ben Jor", "Mas Que Nada"),
+        ("Chico Buarque", "Apesar de Você"),
+        ("Gilberto Gil", "Aquele Abraço"),
+    }
 
 
 def test_programa_fora_do_formato_nao_ativa_regras_nem_repertorio(programa_flashback):

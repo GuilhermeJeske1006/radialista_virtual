@@ -3174,6 +3174,7 @@ def buscar_musica_de_fundo(
         programa.generos_musicais,
         bloqueados=programa.musicas_bloqueadas,
         musica_escolhida=programa.musica_fundo_escolhida or None,
+        **({"flashback": True} if programa.perfil_programacao == "flashback" else {}),
     )
     if musica is None:
         logger.warning("Nenhuma musica de fundo encontrada: programa_id=%s", programa.id)
