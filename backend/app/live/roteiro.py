@@ -7,9 +7,11 @@ esgotado. As funções do router (classificação de bloco, relógio, banco) ent
 """
 
 import dataclasses
+import datetime
 import logging
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,8 @@ from app.live.formatos import ID_CURADO, Formato, formato_do_programa, formato_p
 from app.live.portas import PortasEmissao
 from app.live.prompts import _CATEGORIAS_NOTICIA_LIKE
 from app.live.relogio import ConfigRelogio, Plano, duracao_musica_s, marcar_ultima_musica
+from app.models.canal_whatsapp import BlocoReproduzido
+from app.models.fila_ao_vivo import FilaAoVivo
 
 logger = logging.getLogger("radialista.live")
 
@@ -151,6 +155,23 @@ def _atingiu_limite_de_falas(historico: list[str]) -> bool:
             if falas == 2:
                 return True
     return False
+
+
+def _chamadas_esgotadas(entrada: EntradaEmissao) -> bool:
+    """Depois de dois convites sem resposta na edição, preserva a janela para conteúdo musical.
+
+    Um pedido autorizado na fila reabre a participação; só blocos que começaram a tocar contam.
+    """
+    db, programa = entrada.db, entrada.programa
+    if db.query(FilaAoVivo.id).filter(FilaAoVivo.programa_id == programa.id,
+            FilaAoVivo.estado == "em_fila", FilaAoVivo.texto_autorizado != "").first():
+        return False
+    dia = datetime.datetime.now(ZoneInfo(entrada.radialista.timezone)).date()
+    ocorrencia = f"{programa.id}:{dia.isoformat()}"
+    chamadas = db.query(BlocoReproduzido.id).filter(BlocoReproduzido.programa_id == programa.id,
+        BlocoReproduzido.ocorrencia == ocorrencia, BlocoReproduzido.tipo == "chamada_ouvinte",
+        BlocoReproduzido.reproducao["inicio_em"].as_string() != "").count()
+    return chamadas >= 2
 
 
 def _vinheta_disponivel(entrada: EntradaEmissao, portas: PortasEmissao, rotulo: str,
@@ -310,6 +331,8 @@ def decidir_bloco(entrada: EntradaEmissao, portas: PortasEmissao, *,
         return DecisaoBloco(tipo="pausa", categoria="pausa", passos_roteiro=passos_roteiro, **comum)
 
     categoria = portas.categoria_bloco(tipo)
+    if curado and categoria == "chamada_ouvinte" and _chamadas_esgotadas(entrada):
+        tipo = categoria = "comentario"
     if categoria in _CATEGORIAS_NOTICIA_LIKE and (
         getattr(programa, "dose_noticia", "jornalistica") == "nenhuma"
         or not (

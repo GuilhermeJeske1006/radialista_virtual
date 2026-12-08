@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
-from app.billing.flex import autorizar, calcular, finalizar, entregar_operacao
+from app.billing.flex import autorizar, calcular, finalizar, entregar_operacao, registrar_isento, entregar_operacao_isenta
 from app.billing.fechamento import fechar, registrar_pagamento
 from app.models.consumo_flex import ContaConsumo, TarifaIA, UsoIA, FaturaConsumo
 
@@ -39,6 +39,19 @@ def test_precificacao_unidades_cambio_reserva_separada(db_session, flex):
     assert u.preco == 75000
     assert u.reserva_interna == 5625
     assert db_session.get(ContaConsumo, flex.id).exposicao == 75000
+
+
+def test_conta_isenta_registra_custo_sem_preco_ou_exposicao(db_session, flex):
+    flex.plano_status = 'trial'
+    uid = registrar_isento(db_session, flex.id, 'llm', 'texto', chave='isento:1', operacao='isento',
+        funcionalidade='programa_ao_vivo', canal='painel', contexto={'programa_id': 3})
+    finalizar(db_session, uid, {'entrada': 1000, 'saida': 100}, entregue=None)
+    entregar_operacao_isenta(db_session, flex.id, 'isento', True)
+    uso_isento = db_session.get(UsoIA, uid)
+    assert uso_isento.estado == 'concluido' and uso_isento.custo_bruto == 37500
+    assert uso_isento.preco == uso_isento.reservado == 0
+    assert uso_isento.contexto == {'programa_id': 3, 'isenta': True}
+    assert db_session.get(ContaConsumo, flex.id).exposicao == 0
 
 
 def test_tarifa_modelo_congelados_na_autorizacao(db_session, flex):

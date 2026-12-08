@@ -419,9 +419,10 @@ MUSICAL_CURADO = replace(
                        "pode ser um fato verificado (só se constar dos fatos verificados) ou o que a música faz sentir, "
                        "lembrar ou fazer; (3) apresente artista e título da faixa confirmada, de modo que o nome seja a "
                        "entrada da música. Sem convite à participação.",
-             "comentario": "Converse em 3 a 5 frases ligadas: parta da música que acabou de tocar ou de uma sensação "
-                           "comum de ouvir música, traga uma ideia concreta (fato só se verificado) e um exemplo do dia "
-                           "a dia do ouvinte; feche apontando para a música que vem, sem prometer o que não está agendado.",
+             "comentario": "Converse em 3 a 5 frases ligadas: parta da música que acabou de tocar, traga uma ideia "
+                           "musical concreta (fato só se verificado) e feche o raciocínio sem pergunta, convite ao "
+                           "WhatsApp ou promessa de música não confirmada. Varie o assunto e evite usar almoço e "
+                           "pista como preenchimento.",
              "encerramento": "Agradeça a companhia com calor, diga rádio e programa e despeça-se; sem outro resumo do "
                              "programa."},
 )

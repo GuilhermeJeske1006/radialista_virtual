@@ -69,6 +69,32 @@ def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
     assert r["falas_agradecendo_sem_pedido"] == ["Depois do almoço, obrigado pela mensagem!"]
     assert r["repeticoes"] == {"depois": 1, "almoço": 1, "aumenta esse volume": 0}
     assert r["artista_repetido_cedo"] == ["Toto - Rosanna: 9 min"] and r["ultimo_fim_local"] == "12:10:30"
+    assert r["primeiro_inicio_local"] == "12:00:00" and r["atraso_inicio_segundos"] == 0
+    assert r["duracao_falas_segundos"] == 30 and r["perguntas_nos_comentarios"] == 0
+    assert r["chamadas_sem_pedido"] == 0 and r["vinhetas_distintas"] == 0
+
+
+def test_chamadas_sem_resposta_param_apos_duas_no_ar(db_session, account):
+    from types import SimpleNamespace
+    from app.live.roteiro import _chamadas_esgotadas
+    from app.models.fila_ao_vivo import FilaAoVivo
+    from zoneinfo import ZoneInfo
+
+    programa = _programa(db_session, account)
+    dia = datetime.datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()
+    entrada = SimpleNamespace(db=db_session, programa=programa,
+                              radialista=SimpleNamespace(timezone="America/Sao_Paulo"))
+    for i in range(2):
+        db_session.add(BlocoReproduzido(account_id=account.id, programa_id=programa.id,
+            ocorrencia=f"{programa.id}:{dia}", token=str(i), tipo="chamada_ouvinte", fala="Manda seu pedido",
+            estado="concluido", reproducao={"inicio_em": datetime.datetime.now(datetime.timezone.utc).isoformat()}))
+    db_session.flush()
+    assert _chamadas_esgotadas(entrada)
+    db_session.add(FilaAoVivo(radio_config_id=programa.radio_config_id, programa_id=programa.id,
+        estado="em_fila", texto_autorizado="Pedido aprovado", telefone="teste", tipo="musica",
+        mensagem_usuario="Pedido aprovado"))
+    db_session.flush()
+    assert not _chamadas_esgotadas(entrada)
 
 
 def test_conferencia_do_catalogo_aponta_o_que_falta(db_session):

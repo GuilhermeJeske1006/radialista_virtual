@@ -51,6 +51,8 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     tocados = [(b, r) for b, r in reproducoes if r.get("inicio_em")]
     no_ar = [(b, r) for b, r in tocados if _no_horario(programa, _instante(r["inicio_em"]), timezone)]
     falas = [b.fala for b, _ in no_ar if b.fala.strip() and b.tipo not in ("vinheta", "patrocinador")]
+    comentarios = [b.fala for b, _ in no_ar if b.tipo == "comentario" and b.fala.strip()]
+    vinhetas = [b for b, _ in no_ar if b.tipo == "vinheta"]
     inicios = [_instante(r["inicio_em"]) for _, r in no_ar]
     horas = max(1.0, (max(inicios) - min(inicios)).total_seconds() / 3600) if inicios else 1.0
 
@@ -81,12 +83,22 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
         ultima_por_artista[nome] = quando
 
     fim = max((_instante(r.get("fim_em")) for _, r in no_ar if r.get("fim_em")), default=None)
+    inicio = min(inicios, default=None)
+    inicio_programado = datetime.datetime.combine(data, programa.horario_inicio, ZoneInfo(timezone))
     pares = [(a, t) for a, t, _ in obras]
     return {
         "ocorrencia": ocorrencia,
         "blocos": dict(Counter(b.estado for b in blocos)),
         "fora_do_horario": len(tocados) - len(no_ar),
+        "primeiro_inicio_local": inicio.astimezone(ZoneInfo(timezone)).strftime("%H:%M:%S") if inicio else None,
+        "atraso_inicio_segundos": max(0, round((inicio - inicio_programado.astimezone(datetime.timezone.utc)).total_seconds())) if inicio else None,
         "falas_no_ar": len(falas),
+        "duracao_falas_segundos": round(sum(((_instante(r.get("fim_em")) - _instante(r["inicio_em"])).total_seconds())
+            for b, r in no_ar if b.fala.strip() and b.tipo not in ("vinheta", "patrocinador") and r.get("fim_em"))),
+        "perguntas_nos_comentarios": sum("?" in f for f in comentarios),
+        "comentarios": len(comentarios),
+        "chamadas_sem_pedido": sum(b.tipo == "chamada_ouvinte" for b, _ in no_ar) if not pedidos else None,
+        "vinhetas_distintas": len({b.fala.strip() for b in vinhetas if b.fala.strip()}),
         "falas_por_hora": round(len(falas) / horas, 1),
         "musicas_executadas": len(obras),
         "falhas_de_faixa": [f"{t['titulo']}: {t.get('motivo') or t['resultado']}" for _, t in tentativas

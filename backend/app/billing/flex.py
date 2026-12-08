@@ -97,17 +97,30 @@ def autorizar(db, account_id, tipo, modelo, quantidades_max, *, chave=None,
     return uso.id
 
 
+def registrar_isento(db, account_id, tipo, modelo, *, chave, operacao, funcionalidade, canal, contexto):
+    """Mede a mesma tarifa da conta pagante sem exigir assinatura ou consumir limite."""
+    tarifa = tarifa_atual(db, tipo, modelo)
+    uso = UsoIA(id=str(uuid4()), account_id=account_id, chave=chave, operacao=operacao,
+        funcionalidade=funcionalidade, canal=canal, contexto={**contexto, 'isenta': True},
+        tipo=tipo, modelo=modelo, tarifa=tarifa, reservado=0, preco=0)
+    db.add(uso)
+    db.flush()
+    return uso.id
+
+
 def finalizar(db, uso_id, unidades, *, entregue=True, request_id=None, reserva_fracao='0.15'):
     uso = db.get(UsoIA, uso_id)
     if not uso:
         return
-    conta_consumo(db, uso.account_id)
+    isenta = (uso.contexto or {}).get('isenta') is True
+    if not isenta:
+        conta_consumo(db, uso.account_id)
     db.refresh(uso)
     if uso.estado != 'reservado':
         return
     custo, preco = calcular(uso.tarifa, unidades)
     # Se o provedor ultrapassar o teto autorizado, a diferença é custo interno.
-    preco = min(preco, uso.reservado) if entregue is not False else 0
+    preco = 0 if isenta or entregue is False else min(preco, uso.reservado)
     uso.unidades = {k: str(numero(v)) for k, v in unidades.items()}
     uso.custo_bruto = custo
     uso.reserva_interna = int(Decimal(custo) * numero(reserva_fracao))
@@ -115,8 +128,9 @@ def finalizar(db, uso_id, unidades, *, entregue=True, request_id=None, reserva_f
     uso.estado = 'medido' if entregue is None else ('concluido' if entregue else 'falha')
     uso.concluido_em = agora()
     uso.provedor_request_id = request_id
-    db.execute(update(ContaConsumo).where(ContaConsumo.account_id == uso.account_id)
-        .values(exposicao=ContaConsumo.exposicao + preco - uso.reservado))
+    if not isenta:
+        db.execute(update(ContaConsumo).where(ContaConsumo.account_id == uso.account_id)
+            .values(exposicao=ContaConsumo.exposicao + preco - uso.reservado))
     db.flush()
 
 
@@ -135,6 +149,17 @@ def entregar_operacao(db, account_id, operacao, sucesso):
         else:
             _descartar(db, uso)
 
+    db.flush()
+
+
+def entregar_operacao_isenta(db, account_id, operacao, sucesso):
+    usos = db.scalars(select(UsoIA).where(UsoIA.account_id == account_id, UsoIA.operacao == operacao,
+        UsoIA.estado.in_(['medido', 'reservado']))).all()
+    for uso in usos:
+        if (uso.contexto or {}).get('isenta') is not True:
+            continue
+        uso.estado = 'concluido' if sucesso and uso.estado == 'medido' else 'falha'
+        uso.preco = 0
     db.flush()
 
 

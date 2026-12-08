@@ -22,6 +22,8 @@ class ContaIA:
     # Assistente de suporte é custo da operação, absorvido pela Locufy: sem
     # cobrança nem bloqueio (conta inadimplente precisa perguntar como regularizar).
     faturavel: bool = True
+    isenta: bool = False
+    usos_isentos: list[str] = field(default_factory=list)
     etapa: list[int] = field(default_factory=lambda: [0])
     lock: Lock = field(default_factory=Lock)
     # Lista compartilhada entre cópias da mesma operação (threads do pool).
@@ -123,6 +125,7 @@ def identificar(account):
         conta.id, conta.plano = account.id, account.plano
         if _isenta(account):
             conta.faturavel = False
+            conta.isenta = True
         if conta.canal == 'whatsapp':
             from sqlalchemy.orm import object_session
             from app.models.consumo_flex import ContaConsumo
@@ -133,7 +136,8 @@ def identificar(account):
 
 @contextmanager
 def contexto_conta(account):
-    token = atual.set(ContaIA(account.id, account.plano, faturavel=not _isenta(account)))
+    token = atual.set(ContaIA(account.id, account.plano, faturavel=not _isenta(account),
+                             isenta=_isenta(account)))
     sucesso = False
     try:
         yield
@@ -237,14 +241,17 @@ def modelo_efetivo(tipo, padrao):
 def encerrar_contexto(sucesso):
     from app.config.settings import settings
     conta = atual.get()
-    # Não faturável nunca reserva uso (consumo_ia.reservar), então não há operação a entregar.
+    # A isenção mede o custo, mas jamais acumula exposição ou cria preço faturável.
     if not (settings.ia_medicao_habilitada or settings.ia_orcamento_bloquear) or not conta or not conta.id \
-            or not conta.faturavel:
+            or (not conta.faturavel and not conta.usos_isentos):
         return
     from app.billing.consumo_ia import SessionLocal
-    from app.billing.flex import entregar_operacao
+    from app.billing.flex import entregar_operacao, entregar_operacao_isenta
     from app.models.consumo_flex import UsoIA
     from sqlalchemy import select
     with SessionLocal() as db, db.begin():
         if db.scalar(select(UsoIA.id).where(UsoIA.account_id == conta.id, UsoIA.operacao == conta.operacao).limit(1)):
-            entregar_operacao(db, conta.id, conta.operacao, sucesso)
+            if conta.isenta:
+                entregar_operacao_isenta(db, conta.id, conta.operacao, sucesso)
+            else:
+                entregar_operacao(db, conta.id, conta.operacao, sucesso)

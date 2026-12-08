@@ -291,6 +291,8 @@ def instrucao_editorial(ctx) -> list[str]:
         "Sem fato verificado, converse sobre a experiência de ouvir, sem inventar bastidor ou memória pessoal.",
         "Não anuncie música nos comentários: citar uma obra não a acrescenta à fila.",
         "Convide à participação somente no bloco de chamada, com uma pergunta concreta. "
+        "Nos comentários e demais blocos, não faça pergunta ao ouvinte nem mencione o WhatsApp: "
+        "feche com uma observação musical completa, sem prometer uma faixa não confirmada. "
         "Não repita convite no anúncio seguinte e não diga que há mensagens sem dados reais.",
     ]
     repetidas = [expressao for expressao in ("pista", "malharia", "olha só", "e já que", "no volante")

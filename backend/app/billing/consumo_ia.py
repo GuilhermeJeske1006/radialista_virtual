@@ -1,7 +1,7 @@
 """Ponto único de medição usado pelos adaptadores dos provedores."""
 from fastapi import HTTPException
 from app.billing.contexto_ia import atual
-from app.billing.flex import autorizar, finalizar
+from app.billing.flex import autorizar, finalizar, registrar_isento
 from app.config.settings import settings
 from app.db.database import SessionLocal
 
@@ -10,25 +10,37 @@ def reservar(tipo, modelo, usd=0, *, unidades_max=None):
     if not settings.ia_medicao_habilitada and not settings.ia_orcamento_bloquear:
         return None
     conta = atual.get()
-    if conta and not conta.faturavel:
+    if conta and not conta.faturavel and not conta.isenta:
         return None
     if not conta or conta.id is None:
         raise HTTPException(503, 'Geração sem conta atribuída')
     if unidades_max is None:
         raise HTTPException(503, 'Adaptador sem medição de unidades')
+    argumentos = dict(operacao=conta.operacao, funcionalidade=conta.funcionalidade or tipo,
+        chave=f"{conta.operacao}:{conta.proxima_etapa()}", canal=conta.canal,
+        contexto={'programa_id': conta.programa_id})
+    if conta.isenta:
+        try:
+            with SessionLocal() as db, db.begin():
+                identificador = registrar_isento(db, conta.id, tipo, modelo, **argumentos)
+            conta.usos_isentos.append(identificador)
+            return identificador
+        except Exception:
+            # Falha do registro interno não interrompe a operação isenta.
+            import logging
+            logging.getLogger(__name__).warning('uso_isento_sem_registro modelo=%s tipo=%s', modelo, tipo,
+                                                exc_info=True)
+            return None
     try:
         with SessionLocal() as db, db.begin():
-            return autorizar(db, conta.id, tipo, modelo, unidades_max,
-                operacao=conta.operacao, funcionalidade=conta.funcionalidade or tipo,
-                chave=f"{conta.operacao}:{conta.proxima_etapa()}", canal=conta.canal, contexto={'programa_id': conta.programa_id})
+            return autorizar(db, conta.id, tipo, modelo, unidades_max, **argumentos)
     except HTTPException as exc:
         conta.recusas.append(exc)
         raise
 
 
 def origem_do_uso() -> str:
-    """Campos de atribuição das linhas `llm_consumo` e `tts_consumo`: conta, programa, funcionalidade, operação e
-    isenção. Vale também para conta isenta, que não gera registro no ledger (o custo dela é absorvido)."""
+    """Campos de atribuição das linhas de consumo, inclusive custo absorvido de conta isenta."""
     conta = atual.get()
     if conta is None:
         return "conta=- programa=- funcionalidade=- operacao=- isenta=0"
