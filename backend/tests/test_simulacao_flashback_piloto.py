@@ -78,4 +78,32 @@ def test_identificacoes_do_piloto_alternam_as_vinhetas_de_passagem():
     escolhidas = [decisao._pecas_da_etapa(e)[0][2].id for e in espelho if e.tipo_efetivo == "identificacao"]
 
     assert len(escolhidas) >= 3
-    assert escolhidas == [(1, 2, 3)[i % 3] for i in range(len(escolhidas))]
+    primeira = (1, 2, 3).index(escolhidas[0])
+    assert escolhidas == [(1, 2, 3)[(primeira + i) % 3] for i in range(len(escolhidas))]
+
+
+def _passagens_da_edicao(data: datetime.date, pecas: PecasDisponiveis) -> list[int]:
+    inicio = datetime.datetime(data.year, data.month, data.day, 15, tzinfo=datetime.timezone.utc)
+    ocorrencia = Ocorrencia(inicio=inicio, fim=inicio + datetime.timedelta(hours=2), data=data)
+    relogio = RelogioHora.model_validate(json.loads(PILOTO.read_text(encoding="utf-8"))["relogio"])
+    espelho = montar_espelho(relogio, ocorrencia, pecas=pecas)
+    decisao = _Decisao(espelho, ocorrencia, inicio, formato_do_programa(SimpleNamespace(perfil_programacao="flashback")),
+                       None, set(), pecas, CONFIG_PADRAO)
+    return [decisao._pecas_da_etapa(e)[0][2].id for e in espelho if e.tipo_efetivo == "identificacao"]
+
+
+def test_rodizio_de_passagem_continua_de_uma_edicao_para_a_seguinte():
+    """Com mais vinhetas no rodízio do que identificações numa edição, as edições seguintes continuam de onde a
+    anterior parou: em poucas edições todas as vinhetas vão ao ar (antes só as primeiras tocavam, todo dia)."""
+    pool = tuple(Peca(i, 8.0) for i in range(1, 11))
+    pecas = PecasDisponiveis(vinhetas_passagem=pool)
+    dia = datetime.date(2026, 12, 9)
+
+    edicoes = [_passagens_da_edicao(dia + datetime.timedelta(days=d), pecas) for d in range(10)]
+    por_edicao = len(edicoes[0])
+
+    assert 0 < por_edicao < len(pool)
+    assert edicoes[1][0] == pool[(pool.index(Peca(edicoes[0][-1], 8.0)) + 1) % len(pool)].id
+    assert {v for edicao in edicoes for v in edicao} == {p.id for p in pool}
+    # mesma edição, mesmo resultado (a chave de "já executada" leva o id da vinheta)
+    assert _passagens_da_edicao(dia, pecas) == edicoes[0]

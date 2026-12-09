@@ -676,6 +676,15 @@ class _Decisao:
 
     # --- estado ---------------------------------------------------------------------------------
 
+    def _posicao_no_rodizio(self, etapa: Etapa, tipo: str) -> int:
+        """Posição da etapa no rodízio de vinhetas do seu tipo, contínuo entre edições: a edição continua de onde a
+        do dia anterior parou (offset = dia x etapas do tipo por edição), então um pool maior que o número de etapas
+        de uma edição vai inteiro ao ar em poucos dias. Depende só do espelho e da data, então a mesma etapa devolve
+        sempre a mesma peça (a chave de "já executada" leva o id dela)."""
+        por_edicao = sum(1 for e in self.espelho if e.tipo_efetivo == tipo)
+        anteriores = sum(1 for e in self.espelho if e.tipo_efetivo == tipo and e.inicio < etapa.inicio)
+        return self.ocorrencia.data.toordinal() * por_edicao + anteriores
+
     def _pecas_da_etapa(self, etapa: Etapa) -> list[tuple[str, str, object]]:
         """(chave, tipo, valor) das peças de uma etapa de peças, na ordem."""
         pecas: list[tuple[str, str, object]] = []
@@ -693,10 +702,8 @@ class _Decisao:
             pecas.append((f"{etapa.chave}:fala:retomada", "fala", ("retomada", "retomada", False)))
         elif tipo == "identificacao":
             if self.pecas.vinhetas_passagem:
-                # Alterna entre as vinhetas de passagem. Depende só do espelho, então a mesma etapa devolve sempre a
-                # mesma peça (a chave de "já executada" leva o id dela).
-                anteriores = sum(1 for e in self.espelho if e.tipo_efetivo == "identificacao" and e.inicio < etapa.inicio)
-                vinheta = self.pecas.vinhetas_passagem[anteriores % len(self.pecas.vinhetas_passagem)]
+                posicao = self._posicao_no_rodizio(etapa, "identificacao")
+                vinheta = self.pecas.vinhetas_passagem[posicao % len(self.pecas.vinhetas_passagem)]
                 pecas.append((f"{etapa.chave}:vinheta:{vinheta.id}", "vinheta", vinheta))
             else:
                 pecas.append((f"{etapa.chave}:fala:identificacao", "fala", ("identificacao", "passagem", False)))
@@ -707,14 +714,14 @@ class _Decisao:
     def _itens_do_intervalo(self, etapa: Etapa) -> list[tuple[str, str, Peca]]:
         """Peças de um break comercial na ordem: [ida_intervalo], spots, [volta_intervalo]."""
         itens: list[tuple[str, str, Peca]] = []
-        anteriores = sum(1 for e in self.espelho if e.tipo_efetivo == "intervalo" and e.inicio < etapa.inicio)
+        posicao = self._posicao_no_rodizio(etapa, "intervalo")
         if self.pecas.vinhetas_ida_intervalo:
-            v_ida = self.pecas.vinhetas_ida_intervalo[anteriores % len(self.pecas.vinhetas_ida_intervalo)]
+            v_ida = self.pecas.vinhetas_ida_intervalo[posicao % len(self.pecas.vinhetas_ida_intervalo)]
             itens.append((f"{etapa.chave}:vinheta_ida:{v_ida.id}", "vinheta", v_ida))
         for p in self.pecas.patrocinadores:
             itens.append((f"{etapa.chave}:patrocinador:{p.id}", "patrocinador", p))
         if self.pecas.vinhetas_volta_intervalo:
-            v_volta = self.pecas.vinhetas_volta_intervalo[anteriores % len(self.pecas.vinhetas_volta_intervalo)]
+            v_volta = self.pecas.vinhetas_volta_intervalo[posicao % len(self.pecas.vinhetas_volta_intervalo)]
             itens.append((f"{etapa.chave}:vinheta_volta:{v_volta.id}", "vinheta", v_volta))
         return itens
 
