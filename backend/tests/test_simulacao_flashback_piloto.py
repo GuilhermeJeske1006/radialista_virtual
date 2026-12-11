@@ -107,3 +107,16 @@ def test_rodizio_de_passagem_continua_de_uma_edicao_para_a_seguinte():
     assert {v for edicao in edicoes for v in edicao} == {p.id for p in pool}
     # mesma edição, mesmo resultado (a chave de "já executada" leva o id da vinheta)
     assert _passagens_da_edicao(dia, pecas) == edicoes[0]
+
+
+@pytest.mark.parametrize("tamanho", [3, 7, 10])
+def test_rodizio_cobre_pool_em_duas_semanas_uteis_e_resiste_a_reinicio(tamanho):
+    pecas = PecasDisponiveis(vinhetas_passagem=tuple(Peca(i, 8.0) for i in range(1, tamanho + 1)))
+    inicio = datetime.date(2026, 11, 30)
+    dias = [inicio + datetime.timedelta(days=d) for d in range(14)
+            if (inicio + datetime.timedelta(days=d)).weekday() < 5]
+    edicoes = {dia: _passagens_da_edicao(dia, pecas) for dia in dias}
+    assert {v for edicao in edicoes.values() for v in edicao} == set(range(1, tamanho + 1))
+    # Perder uma edição não muda a seleção das seguintes; reiniciar mantém a edição idempotente.
+    assert _passagens_da_edicao(dias[7], pecas) == edicoes[dias[7]]
+    assert _passagens_da_edicao(dias[0], pecas) == edicoes[dias[0]]

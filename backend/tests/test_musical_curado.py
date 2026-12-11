@@ -135,7 +135,8 @@ def test_reserva_com_video_salvo_segundo_a_rotacao(db_session, programa_flashbac
     assert (musica.video_id, musica.titulo, musica.canal, query) == (
         "antiga", "Under Pressure", "Queen", "Queen - Under Pressure",
     )
-    assert len(chamadas) == {"aberta": 6, "esgota_na_busca": 1, "esgotada": 0}[cota]
+    assert len(chamadas) == {"aberta": 4, "esgota_na_busca": 1, "esgotada": 0}[cota]
+    assert all(not titulo.startswith("Sem vídeo") for titulo in chamadas)  # sem ano verificado, não busca
     assert db_session.query(Musica).count() == 4
 
 
@@ -291,11 +292,14 @@ def test_perfil_legado_flashback_continua_com_a_reserva_de_classicos(programa_fl
     programa_flashback.musicas_permitidas = []
     assert flashback.repertorio_curado(programa_flashback)
     disponiveis = set(flashback.candidatos(programa_flashback, set(), set()))
-    assert set(flashback.RESERVA) - disponiveis == {
+    assert {
         ("Jorge Ben Jor", "Mas Que Nada"),
         ("Chico Buarque", "Apesar de Você"),
         ("Gilberto Gil", "Aquele Abraço"),
-    }
+    } <= set(flashback.RESERVA) - disponiveis
+    from app.live.classificacao import de
+    assert len(disponiveis) > 100
+    assert all(1970 <= int(de(a, t)["ano"]) <= 1999 for a, t in disponiveis)
 
 
 def test_programa_fora_do_formato_nao_ativa_regras_nem_repertorio(programa_flashback):

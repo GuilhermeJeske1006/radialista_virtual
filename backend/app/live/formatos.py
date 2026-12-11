@@ -379,7 +379,7 @@ MUSICAL_CURADO = replace(
     # (pesquisa §3) e o ritmo vem do conteúdo, não de encher tempo: o mínimo evita o fragmento, o máximo evita o
     # discurso. Cerca de 8 min de fala por hora, dentro de `faixa_fala_pct`.
     unidades={
-        "abertura": Unidade(25, 35, 48), "retomada": Unidade(10, 15, 24),
+        "abertura": Unidade(20, 35, 48), "retomada": Unidade(10, 15, 24),
         "musica": Unidade(12, 17, 26), "identificacao": Unidade(5, 8, 12),
         "comentario": Unidade(22, 34, 48), "chamada_ouvinte": Unidade(20, 30, 42),
         "encerramento": Unidade(20, 28, 38), "*": Unidade(15, 25, 40),

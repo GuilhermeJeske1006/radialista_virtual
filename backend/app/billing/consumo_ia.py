@@ -18,7 +18,7 @@ def reservar(tipo, modelo, usd=0, *, unidades_max=None):
         raise HTTPException(503, 'Adaptador sem medição de unidades')
     argumentos = dict(operacao=conta.operacao, funcionalidade=conta.funcionalidade or tipo,
         chave=f"{conta.operacao}:{conta.proxima_etapa()}", canal=conta.canal,
-        contexto={'programa_id': conta.programa_id})
+        contexto={'programa_id': conta.programa_id, 'ocorrencia': conta.ocorrencia, 'fase': conta.fase})
     if conta.isenta:
         try:
             with SessionLocal() as db, db.begin():
@@ -48,10 +48,21 @@ def origem_do_uso() -> str:
             f"funcionalidade={conta.funcionalidade or '-'} operacao={conta.operacao} isenta={int(not conta.faturavel)}")
 
 
-def concluir(identificador, usd=0, unidades=None, *, entregue=None, request_id=None):
+def concluir(identificador, usd=None, unidades=None, *, entregue=None, request_id=None):
     if identificador is None:
         return
     with SessionLocal() as db, db.begin():
+        from app.models.consumo_flex import UsoIA
+        uso = db.get(UsoIA, identificador)
+        if uso is None or uso.estado != 'reservado':
+            return
+        estimativa = {'conciliacao': 'pendente' if usd is None else 'estimado'}
+        if usd is not None:
+            from decimal import Decimal, ROUND_CEILING
+            cambio = str(settings.ia_cambio_brl_usd)
+            estimativa.update(custo_provedor_usd=str(usd), cambio_provedor=cambio,
+                custo_provedor_micro=int((Decimal(str(usd)) * Decimal(cambio) * 1000000).quantize(Decimal(1), rounding=ROUND_CEILING)))
+        uso.contexto = {**(uso.contexto or {}), **estimativa}
         finalizar(db, identificador, unidades or {}, entregue=entregue,
             request_id=request_id, reserva_fracao=settings.ia_reserva_fracao)
 

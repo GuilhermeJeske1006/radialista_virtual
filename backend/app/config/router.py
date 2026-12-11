@@ -2012,6 +2012,36 @@ def listar_presets_relogio(account: Account = Depends(get_current_account)):
     ]
 
 
+@router.post("/programas/{programa_id}/previa-relogio")
+def previa_relogio_programa(
+    programa_id: int, dados: dict = Body(...), account: Account = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    from zoneinfo import ZoneInfo
+    from app.live.previa_relogio import previa
+    from app.live.router import _pecas_do_relogio
+
+    programa = _buscar_programa(db, account, programa_id)
+    radio = db.get(RadioConfig, programa.radio_config_id)
+    try:
+        relogio = RelogioHora.model_validate(dados.get("relogio") or programa.relogio_hora)
+        data = datetime.date.fromisoformat(dados["data"]) if dados.get("data") else datetime.datetime.now(ZoneInfo(radio.timezone)).date()
+    except (ValidationError, ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail="Informe uma data e um relógio válidos.") from erro
+    resultado = previa(programa, relogio, data, radio.timezone, _pecas_do_relogio(db, account, programa))
+    from app.live.musical_curado import ativo, candidatos
+    if ativo(programa):
+        from app.live.validar_catalogo import conferir
+        obras = candidatos(programa, set(), set())
+        achados = conferir(db, obras)
+        resultado["catalogo"] = {"obras_elegiveis": len(obras),
+            "pendencias": {tipo: {"quantidade": len(itens), "exemplos": itens[:3]} for tipo, itens in achados.items()}}
+        if achados:
+            resultado["avisos"].append("Catálogo com pendências antes do ar: " +
+                ", ".join(f"{tipo}: {len(itens)}" for tipo, itens in achados.items()) + ".")
+    return resultado
+
+
 @router.put("/programas/{programa_id}/relogio", response_model=ProgramaResponse)
 def gravar_relogio_programa(
     programa_id: int,

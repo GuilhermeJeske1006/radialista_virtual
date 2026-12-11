@@ -41,6 +41,27 @@ def test_precificacao_unidades_cambio_reserva_separada(db_session, flex):
     assert db_session.get(ContaConsumo, flex.id).exposicao == 75000
 
 
+@pytest.mark.parametrize("custo_usd", [None, .01])
+def test_medicao_preserva_estimativa_e_idempotencia(db_session, flex, monkeypatch, custo_usd):
+    from sqlalchemy.orm import sessionmaker
+    from app.billing import consumo_ia
+    from app.config.settings import settings
+    monkeypatch.setattr(consumo_ia, "SessionLocal", sessionmaker(bind=db_session.get_bind()))
+    monkeypatch.setattr(settings, "ia_cambio_brl_usd", 5)
+    uid = uso(db_session, flex, contexto={"programa_id": 3, "ocorrencia": "3:2026-12-10"})
+    db_session.commit()
+    consumo_ia.concluir(uid, custo_usd, unidades={"entrada": 1000, "saida": 100})
+    db_session.expire_all()
+    registro = db_session.get(UsoIA, uid)
+    assert registro.contexto["conciliacao"] == ("pendente" if custo_usd is None else "estimado")
+    assert registro.contexto.get("custo_provedor_micro") == (None if custo_usd is None else 50_000)
+    assert registro.contexto["ocorrencia"] == "3:2026-12-10"
+    preco, contexto = registro.preco, dict(registro.contexto)
+    consumo_ia.concluir(uid, .99, unidades={"entrada": 9999})
+    db_session.expire_all()
+    assert registro.preco == preco and registro.contexto == contexto
+
+
 def test_conta_isenta_registra_custo_sem_preco_ou_exposicao(db_session, flex):
     flex.plano_status = 'trial'
     uid = registrar_isento(db_session, flex.id, 'llm', 'texto', chave='isento:1', operacao='isento',

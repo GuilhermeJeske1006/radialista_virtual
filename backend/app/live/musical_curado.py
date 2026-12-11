@@ -295,6 +295,13 @@ def instrucao_editorial(ctx) -> list[str]:
         "feche com uma observação musical completa, sem prometer uma faixa não confirmada. "
         "Não repita convite no anúncio seguinte e não diga que há mensagens sem dados reais.",
     ]
+    funcoes = (
+        "Entre direto numa observação concreta sobre ritmo, timbre ou interpretação, sem inventar bastidores.",
+        "Abra com uma imagem cotidiana breve ligada à experiência de ouvir, sem presumir a vida do ouvinte.",
+        "Comece pelo contraste musical entre a faixa anterior e a atual, somente quando ambas estiverem confirmadas.",
+    )
+    linhas.append("Composição desta entrada: " + funcoes[getattr(ctx, "total_falas", 0) % len(funcoes)])
+    linhas.append("Varie a primeira construção; evite iniciar repetidamente com 'Esse' ou 'Essa'. Preserve a voz do locutor.")
     repetidas = [expressao for expressao in ("pista", "malharia", "olha só", "e já que", "no volante")
                  if normalizar(historico).count(normalizar(expressao)) >= 2]
     tempo, programa_id = getattr(ctx, "tempo", None), getattr(ctx.programa, "id", None)
@@ -322,11 +329,20 @@ def avisos_editoriais(fala: str, historico: tuple[str, ...], saturadas_na_hora: 
     repetidas += [e for e in bordoes.na_fala(fala, tuple(x for x in saturadas_na_hora if " " in x))
                   if normalizar(e) not in repetidas]
     avisos = ["Reescreva sem as expressões já saturadas: " + ", ".join(repetidas)] if repetidas else []
+    recentes = [f for f in historico if re.sub(r"\[[^\]]+\]", "", f).strip()]
+    if len(recentes) >= 4 and formula_abertura(fala) == "demonstrativo" \
+            and sum(formula_abertura(f) == "demonstrativo" for f in recentes) / len(recentes) >= 0.25:
+        avisos.append("A abertura com 'Esse/Essa' já atingiu 25% das entradas recentes. Reescreva começando direto pela ideia.")
     fecho = frase_de_fecho_repetida(fala, historico)
     if fecho:
         avisos.append(f"A frase final '{fecho}' já foi dita neste programa. Feche esta entrada com outra ideia, "
                       "sem bordão repetido.")
     return avisos
+
+
+def formula_abertura(fala: str) -> str:
+    limpo = normalizar(re.sub(r"\[[^\]]+\]", "", fala)).strip()
+    return "demonstrativo" if re.match(r"^(esse|essa|esses|essas)\b", limpo) else "outra"
 
 
 def _frases(texto: str) -> list[str]:
@@ -393,10 +409,10 @@ def candidatos(programa, artistas_recentes: set[str], titulos_tocados: set[str])
             return False
         ficha = de(artista, titulo)
         if not ficha:
-            return False
+            return True
         genero = normalizar(ficha["genero"] or "")
         ano = ficha["ano"] or ""
-        return any(estilo in genero for estilo in ("samba", "pagode")) or (ano.isdigit() and not 1970 <= int(ano) <= 1999)
+        return any(estilo in genero for estilo in ("samba", "pagode")) or not (ano.isdigit() and 1970 <= int(ano) <= 1999)
 
     itens = []
     for entrada in getattr(programa, "musicas_permitidas", []) or []:

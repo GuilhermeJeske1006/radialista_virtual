@@ -1,0 +1,520 @@
+{
+  "auditoria_em": "2026-12-11",
+  "timezone": "America/Sao_Paulo",
+  "programa_id": 3,
+  "ocorrencia": "3:2026-12-10",
+  "producao_commit": "2eaccd32d1b680d1405dd58343138c04c1ac66b8",
+  "local_commit": "7834426ceb0950c6c787452242298761bba63ac6",
+  "somente_leitura_producao": true,
+  "janela_consulta_utc": [
+    "2026-12-10T14:45:00Z",
+    "2026-12-10T17:15:00Z"
+  ],
+  "reproducao": {
+    "blocos": 51,
+    "estados": {
+      "concluido": 51
+    },
+    "tipos": {
+      "vinheta": 5,
+      "musica": 30,
+      "comentario": 12,
+      "chamada_ouvinte": 2,
+      "retomada": 1,
+      "encerramento": 1
+    },
+    "as_run_status": {
+      "confirmado": 51
+    },
+    "gravacoes_disponiveis": 0,
+    "vinheta_encerramento_id": 17,
+    "vinheta_encerramento_http_status": 200,
+    "vinheta_encerramento_confirmacao_propria": false
+  },
+  "comercial": {
+    "patrocinadores_na_conta": 0,
+    "eventos_intervalo_no_relogio": 0,
+    "vinhetas_ida_volta": 0,
+    "passagens_elegiveis": 27,
+    "abertura_pulada_log": "relogio_etapa_pulada chave=0:0 tipo=abertura motivo=sem_espaco"
+  },
+  "arquivos": {
+    "storage": "S3Storage",
+    "elegiveis_verificados": 30,
+    "ausentes": [],
+    "checagem_de_disponibilidade_atual": true
+  },
+  "texto_voz": {
+    "falas": 16,
+    "textos_distintos": 16,
+    "aberturas_esse_essa": 12,
+    "tags": {
+      "calm": 11,
+      "excited": 4
+    },
+    "vozes_distintas_tts": 1,
+    "chamadas_tts": 16,
+    "caracteres": 7171,
+    "creditos_cabecalho": 3156,
+    "revisoes_llm": 4,
+    "escuta_realizada": false
+  },
+  "custos": {
+    "moeda": "BRL",
+    "unidade_ledger": "microrreal",
+    "linhas_janela": 94,
+    "linhas_diretas": 50,
+    "linhas_recalculadas_sem_divergencia": 94,
+    "base_ledger_direta_microrreais": 6483282,
+    "reserva_ledger_direta_microrreais": 972471,
+    "preco_hipotetico_direto_microrreais": 12966564,
+    "preco_efetivo_direto_microrreais": 0,
+    "custo_fornecedor_direto_estimado_brl": 5.6944745,
+    "custo_fornecedor_janela_estimado_brl": 6.090722,
+    "margem_simulada_antes_reserva_pct": 56.08339649578716,
+    "margem_simulada_apos_reserva_ledger_pct": 48.58356076443999,
+    "isenta": true,
+    "faturas_fornecedores_conferidas": false,
+    "chamadas_timeout_sem_custo_conhecido": 2
+  },
+  "musica": {
+    "faixas_concluidas": 30,
+    "falhas": 0,
+    "substitutas": 0,
+    "avisos_busca_sem_resultado": 65,
+    "reservas_indisponiveis": 2,
+    "tentativas_sem_tipo_final": 30,
+    "silencios_registrados": 0,
+    "cama_identificada_no_registro": false,
+    "epitafio_ano_csv": 1997,
+    "epitafio_ano_fonte_externa": 2001,
+    "epitafio_fonte": "https://www.endino.com/titas/melhorbanda.html",
+    "men_at_work_intervalo_inicios_s": 2526.641401
+  },
+  "testes": {
+    "comando": ".venv/bin/python -m pytest -q tests/test_simulacao_flashback_piloto.py tests/test_consumo_flex.py tests/test_relatorio_edicao.py",
+    "cwd": "backend",
+    "resultado": "39 passed in 36.37s",
+    "executados_localmente": true,
+    "nao_comprovam_qualidade_acustica": true
+  },
+  "sequencia": [
+    {
+      "bloco_id": 493,
+      "tipo": "vinheta",
+      "estado": "concluido",
+      "vinheta_id": 31,
+      "inicio_em": "2026-12-10T15:00:19.472100+00:00",
+      "fim_em": "2026-12-10T15:00:39.950828+00:00"
+    },
+    {
+      "bloco_id": 494,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:00:40.342270+00:00",
+      "fim_em": "2026-12-10T15:04:17.037942+00:00"
+    },
+    {
+      "bloco_id": 495,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:04:17.276715+00:00",
+      "fim_em": "2026-12-10T15:07:47.527714+00:00"
+    },
+    {
+      "bloco_id": 496,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:07:47.962806+00:00",
+      "fim_em": "2026-12-10T15:08:15.435521+00:00"
+    },
+    {
+      "bloco_id": 497,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:08:15.829541+00:00",
+      "fim_em": "2026-12-10T15:11:16.682273+00:00"
+    },
+    {
+      "bloco_id": 498,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:11:16.924239+00:00",
+      "fim_em": "2026-12-10T15:13:17.680058+00:00"
+    },
+    {
+      "bloco_id": 499,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:13:18.078226+00:00",
+      "fim_em": "2026-12-10T15:13:46.906446+00:00"
+    },
+    {
+      "bloco_id": 500,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:13:47.329338+00:00",
+      "fim_em": "2026-12-10T15:18:27.593486+00:00"
+    },
+    {
+      "bloco_id": 501,
+      "tipo": "vinheta",
+      "estado": "concluido",
+      "vinheta_id": 32,
+      "inicio_em": "2026-12-10T15:18:27.978754+00:00",
+      "fim_em": "2026-12-10T15:18:36.006225+00:00"
+    },
+    {
+      "bloco_id": 502,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:18:36.426042+00:00",
+      "fim_em": "2026-12-10T15:21:58.181985+00:00"
+    },
+    {
+      "bloco_id": 503,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:21:58.432284+00:00",
+      "fim_em": "2026-12-10T15:25:19.884902+00:00"
+    },
+    {
+      "bloco_id": 504,
+      "tipo": "chamada_ouvinte",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:25:20.293188+00:00",
+      "fim_em": "2026-12-10T15:25:51.136147+00:00"
+    },
+    {
+      "bloco_id": 505,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:25:51.578214+00:00",
+      "fim_em": "2026-12-10T15:31:43.839543+00:00"
+    },
+    {
+      "bloco_id": 506,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:31:44.244067+00:00",
+      "fim_em": "2026-12-10T15:32:10.380044+00:00"
+    },
+    {
+      "bloco_id": 507,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:32:10.826524+00:00",
+      "fim_em": "2026-12-10T15:36:27.472363+00:00"
+    },
+    {
+      "bloco_id": 508,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:36:27.911192+00:00",
+      "fim_em": "2026-12-10T15:36:56.509282+00:00"
+    },
+    {
+      "bloco_id": 509,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:36:56.904113+00:00",
+      "fim_em": "2026-12-10T15:40:57.194378+00:00"
+    },
+    {
+      "bloco_id": 510,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:40:57.437342+00:00",
+      "fim_em": "2026-12-10T15:44:10.688936+00:00"
+    },
+    {
+      "bloco_id": 511,
+      "tipo": "vinheta",
+      "estado": "concluido",
+      "vinheta_id": 33,
+      "inicio_em": "2026-12-10T15:44:11.091012+00:00",
+      "fim_em": "2026-12-10T15:44:19.308229+00:00"
+    },
+    {
+      "bloco_id": 512,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:44:19.769178+00:00",
+      "fim_em": "2026-12-10T15:48:30.429535+00:00"
+    },
+    {
+      "bloco_id": 513,
+      "tipo": "chamada_ouvinte",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:48:30.874303+00:00",
+      "fim_em": "2026-12-10T15:48:55.236775+00:00"
+    },
+    {
+      "bloco_id": 514,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:48:55.625672+00:00",
+      "fim_em": "2026-12-10T15:53:31.515593+00:00"
+    },
+    {
+      "bloco_id": 515,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:53:31.760932+00:00",
+      "fim_em": "2026-12-10T15:55:45.020434+00:00"
+    },
+    {
+      "bloco_id": 516,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:55:45.421686+00:00",
+      "fim_em": "2026-12-10T15:56:20.424696+00:00"
+    },
+    {
+      "bloco_id": 517,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T15:56:20.894949+00:00",
+      "fim_em": "2026-12-10T16:00:05.056306+00:00"
+    },
+    {
+      "bloco_id": 518,
+      "tipo": "retomada",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:00:05.503135+00:00",
+      "fim_em": "2026-12-10T16:00:26.185617+00:00"
+    },
+    {
+      "bloco_id": 519,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:00:26.577270+00:00",
+      "fim_em": "2026-12-10T16:04:04.827566+00:00"
+    },
+    {
+      "bloco_id": 520,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:04:05.073685+00:00",
+      "fim_em": "2026-12-10T16:07:31.326739+00:00"
+    },
+    {
+      "bloco_id": 521,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:07:31.732719+00:00",
+      "fim_em": "2026-12-10T16:07:53.364939+00:00"
+    },
+    {
+      "bloco_id": 522,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:07:53.812690+00:00",
+      "fim_em": "2026-12-10T16:11:51.090013+00:00"
+    },
+    {
+      "bloco_id": 523,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:11:51.597151+00:00",
+      "fim_em": "2026-12-10T16:12:18.687750+00:00"
+    },
+    {
+      "bloco_id": 524,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:12:19.142423+00:00",
+      "fim_em": "2026-12-10T16:17:26.404488+00:00"
+    },
+    {
+      "bloco_id": 525,
+      "tipo": "vinheta",
+      "estado": "concluido",
+      "vinheta_id": 35,
+      "inicio_em": "2026-12-10T16:17:26.807164+00:00",
+      "fim_em": "2026-12-10T16:17:33.618271+00:00"
+    },
+    {
+      "bloco_id": 526,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:17:34.012047+00:00",
+      "fim_em": "2026-12-10T16:21:22.190513+00:00"
+    },
+    {
+      "bloco_id": 527,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:21:22.441086+00:00",
+      "fim_em": "2026-12-10T16:25:21.217867+00:00"
+    },
+    {
+      "bloco_id": 528,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:25:21.710146+00:00",
+      "fim_em": "2026-12-10T16:25:46.153013+00:00"
+    },
+    {
+      "bloco_id": 529,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:25:46.608323+00:00",
+      "fim_em": "2026-12-10T16:29:44.792331+00:00"
+    },
+    {
+      "bloco_id": 530,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:29:45.237926+00:00",
+      "fim_em": "2026-12-10T16:30:04.722112+00:00"
+    },
+    {
+      "bloco_id": 531,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:30:05.124958+00:00",
+      "fim_em": "2026-12-10T16:33:18.759905+00:00"
+    },
+    {
+      "bloco_id": 532,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:33:19.004068+00:00",
+      "fim_em": "2026-12-10T16:36:46.253942+00:00"
+    },
+    {
+      "bloco_id": 533,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:36:46.696703+00:00",
+      "fim_em": "2026-12-10T16:37:12.185846+00:00"
+    },
+    {
+      "bloco_id": 534,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:37:12.577139+00:00",
+      "fim_em": "2026-12-10T16:41:07.406938+00:00"
+    },
+    {
+      "bloco_id": 535,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:41:07.655075+00:00",
+      "fim_em": "2026-12-10T16:43:57.117868+00:00"
+    },
+    {
+      "bloco_id": 536,
+      "tipo": "vinheta",
+      "estado": "concluido",
+      "vinheta_id": 36,
+      "inicio_em": "2026-12-10T16:43:57.513054+00:00",
+      "fim_em": "2026-12-10T16:44:05.965874+00:00"
+    },
+    {
+      "bloco_id": 537,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:44:06.426322+00:00",
+      "fim_em": "2026-12-10T16:49:31.114623+00:00"
+    },
+    {
+      "bloco_id": 538,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:49:31.592362+00:00",
+      "fim_em": "2026-12-10T16:49:51.509728+00:00"
+    },
+    {
+      "bloco_id": 539,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:49:51.931039+00:00",
+      "fim_em": "2026-12-10T16:53:08.720555+00:00"
+    },
+    {
+      "bloco_id": 540,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:53:08.967383+00:00",
+      "fim_em": "2026-12-10T16:55:50.721501+00:00"
+    },
+    {
+      "bloco_id": 541,
+      "tipo": "comentario",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:55:51.122255+00:00",
+      "fim_em": "2026-12-10T16:56:14.599191+00:00"
+    },
+    {
+      "bloco_id": 542,
+      "tipo": "musica",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:56:15.004679+00:00",
+      "fim_em": "2026-12-10T16:59:18.345528+00:00"
+    },
+    {
+      "bloco_id": 543,
+      "tipo": "encerramento",
+      "estado": "concluido",
+      "vinheta_id": null,
+      "inicio_em": "2026-12-10T16:59:18.743138+00:00",
+      "fim_em": "2026-12-10T16:59:47.988497+00:00"
+    }
+  ],
+  "integridade_fontes_locais": {
+    "blocos": "79f8a258dbccaf2c6929bba88ddb469c0b5d994eac06353ae206912dfb5de063",
+    "asrun": "979ef31a67708a721fec2acba7a42f902685cc6badd7817b2c58081cff767237",
+    "programa": "540e5771a5e34210dce23f7ae7af0e160a62f84a80b5da1d44a6c8018c1ceac6",
+    "vinhetas": "903d4aaca644c6c87c8a40cfacb91b3a8ff0434914df2b395f2210da1e216aa5",
+    "patrocinadores": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "pool": "fa697539de0e0420efbe26b28a2cd9e1d8ad41050f6ccbd73132789e2761dcd9",
+    "usos": "f07ddccac144f55e332ee859a1e5f649e7220fa528fea65d35032247cfeefbc8"
+  }
+}

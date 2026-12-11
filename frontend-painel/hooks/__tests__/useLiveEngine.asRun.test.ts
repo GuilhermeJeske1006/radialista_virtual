@@ -112,6 +112,49 @@ it("vinheta tocada até o fim também é confirmada", async () => {
     .toEqual([["/live/1/programas/1/as-run/43", "confirmado"]]);
 });
 
+it("encerramento confirma a vinheta separadamente somente após o áudio terminar", async () => {
+  mocks.api.mockImplementation((path: string) => {
+    if (path === "/config/radialistas") return Promise.resolve([{ id: 1, nome_locutor: "Ana", timezone: "UTC" }]);
+    if (path === "/config/radialistas/1/programas") return Promise.resolve([
+      { ...PROGRAMA_VAZIO, id: 1, radio_config_id: 1, ativo: false },
+    ]);
+    if (path === "/config/radio") return Promise.resolve({});
+    if (path.endsWith("/preparo")) return Promise.resolve({ disponivel: false });
+    if (path.includes("/as-run/") || path.includes("/transmissao/")) return Promise.resolve({});
+    return Promise.reject(new Error("Sem cama musical neste teste"));
+  });
+  mocks.proxima.mockResolvedValueOnce(segmento({
+    tipo: "encerramento", fala: "Até amanhã.", vinheta_encerramento_id: 9,
+    vinheta_encerramento_audio: true, vinheta_encerramento_texto: "Rádio Teste.",
+    vinheta_encerramento_bloco: { bloco_id: 99, bloco_token: "final", bloco_programa_id: 1, as_run_evento_id: 43 },
+  }));
+  await iniciar();
+  await terminarPrimeiroAudio();
+  expect(relatos().map(([path]) => path)).toEqual(["/live/1/programas/1/as-run/42"]);
+  expect(players).toHaveLength(2);
+  await act(async () => { players[1].terminar(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(relatos().map(([path, init]) => [path, JSON.parse(String(init.body)).status])).toEqual([
+    ["/live/1/programas/1/as-run/42", "confirmado"],
+    ["/live/1/programas/1/as-run/43", "confirmado"],
+  ]);
+});
+
+it("falha no áudio da vinheta final não vira confirmação de execução", async () => {
+  mocks.arquivo.mockRejectedValueOnce(new Error("Arquivo indisponível"));
+  mocks.proxima.mockResolvedValueOnce(segmento({
+    tipo: "encerramento", fala: "Até amanhã.", vinheta_encerramento_id: 9,
+    vinheta_encerramento_audio: true,
+    vinheta_encerramento_bloco: { bloco_id: 99, bloco_token: "final", bloco_programa_id: 1, as_run_evento_id: 43 },
+  }));
+  await iniciar();
+  await terminarPrimeiroAudio();
+  expect(relatos().map(([path, init]) => [path, JSON.parse(String(init.body)).status])).toEqual([
+    ["/live/1/programas/1/as-run/42", "confirmado"],
+    ["/live/1/programas/1/as-run/43", "falhou"],
+  ]);
+});
+
 it("confirma a pausa do relógio depois de esperar, sem solicitar voz", async () => {
   mocks.proxima.mockResolvedValueOnce(segmento({
     tipo: "pausa", fala: "", audio_status: "nao_aplicavel", pausa_antes_ms: 5000,

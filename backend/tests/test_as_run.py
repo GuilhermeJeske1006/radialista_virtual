@@ -27,6 +27,34 @@ def radialista_e_programa(db_session, account):
 AGORA = "2026-08-10 15:00:00"  # 12:00 local, dentro de um programa 10:00-14:00
 
 
+@freeze_time(AGORA)
+def test_encerramento_tem_bloco_e_evento_proprios_sem_confirmacao_antecipada(
+        account, radialista_e_programa, db_session, monkeypatch):
+    from app.live.router import LiveProgramRequest, LiveProgramResponse, gerar_proxima_fala
+    from app.models.biblioteca_audio import BibliotecaAudioItem
+    from app.models.canal_whatsapp import BlocoReproduzido
+    from app.whatsapp.transmissao import descartar_bloco
+    radio, programa = radialista_e_programa
+    pai = BlocoReproduzido(account_id=account.id, programa_id=programa.id,
+                          ocorrencia=f"{programa.id}:2026-08-10", token="pai", tipo="encerramento", fala="Até amanhã.")
+    vinheta = BibliotecaAudioItem(account_id=account.id, nome="Fechamento", audio_path="fim.mp3")
+    db_session.add_all([pai, vinheta])
+    db_session.commit()
+    resposta = LiveProgramResponse(tipo="encerramento", fala=pai.fala, bloco_id=pai.id,
+        bloco_token=pai.token, vinheta_encerramento_id=vinheta.id, criado_em=AGORA)
+    monkeypatch.setattr("app.live.router._gerar_proxima_fala", lambda **kw: resposta)
+    monkeypatch.setattr("app.live.router._aplicar_revisao", lambda *args: args[-1])
+    resultado = gerar_proxima_fala(radio.id, programa.id, LiveProgramRequest(), account, db_session)
+    filha = db_session.get(BlocoReproduzido, resultado.vinheta_encerramento_bloco["bloco_id"])
+    evento = db_session.get(AsRunEvento, filha.reproducao["as_run_evento_id"])
+    assert filha.id != pai.id and filha.token != pai.token
+    assert evento.id != resultado.as_run_evento_id
+    assert evento.vinheta_id == vinheta.id and evento.status == "enviado"
+    assert filha.estado == "preparado" and filha.reproducao["bloco_pai_id"] == pai.id
+    descartar_bloco(db_session, pai, "teste")
+    assert filha.estado == "cancelado" and evento.status == "cancelado"
+
+
 def _url_confirmacao(radialista_id, programa_id, evento_id):
     return f"/live/{radialista_id}/programas/{programa_id}/as-run/{evento_id}"
 

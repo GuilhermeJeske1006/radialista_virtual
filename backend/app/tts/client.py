@@ -265,6 +265,11 @@ def _custo_sintese(payload: dict) -> float:
     return len(payload["text"]) / 1000 * tarifa
 
 
+def _custo_provedor_sintese(payload: dict) -> float | None:
+    tarifa = settings.ia_custo_tts.get(payload["model_id"])
+    return len(payload["text"]) / 1000 * tarifa if tarifa is not None and tarifa >= 0 else None
+
+
 def _registrar_consumo_voz(response, payload) -> None:
     """Linha de consumo da voz: caracteres enviados e o custo do provedor pelo preço de lista por caractere, mais o
     valor do cabeçalho `character-cost` à parte. Em 02/12/2026 o cabeçalho veio ~0,44x (v4) e ~0,22x (v4 Turbo) dos
@@ -352,7 +357,7 @@ def sintetizar_audio(
             response.raise_for_status()
             if not response.content:
                 raise HTTPException(502, "Provedor retornou áudio vazio")
-            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
+            concluir(reserva, _custo_provedor_sintese(payload), unidades=unidades_sintese(response, payload), entregue=None,
                      request_id=response.headers.get("request-id"))
             _registrar_consumo_voz(response, payload)
             return response.content
@@ -416,7 +421,7 @@ def sintetizar_audio_stream(
                                 yield parte
                             if not recebido:
                                 raise HTTPException(502, "Provedor retornou áudio vazio")
-                            concluir(reserva, unidades=unidades_sintese(response, payload), entregue=None,
+                            concluir(reserva, _custo_provedor_sintese(payload), unidades=unidades_sintese(response, payload), entregue=None,
                                      request_id=response.headers.get("request-id"))
                             _registrar_consumo_voz(response, payload)
                             return

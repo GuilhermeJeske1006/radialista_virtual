@@ -29,6 +29,21 @@ def _relogio_a():
     return PRESETS["A"].model_dump(mode="json")
 
 
+def test_previa_relogio_valida_sem_salvar_e_respeita_dono(client, account, account_factory, auth_headers, db_session):
+    _, programa = _criar_programa(client, auth_headers, account.id)
+    url = f"/config/programas/{programa['id']}/previa-relogio"
+    resposta = client.post(url, json={"relogio": _relogio_a(), "data": "2026-12-10"},
+                          headers=auth_headers(account.id))
+    assert resposta.status_code == 200
+    assert resposta.json()["etapas"]
+    assert any("Nenhum patrocinador" in a for a in resposta.json()["avisos"])
+    assert db_session.get(Programa, programa["id"]).relogio_hora is None
+    outra = account_factory(email="previa-outra@conta.com")
+    assert client.post(url, json={}, headers=auth_headers(outra.id)).status_code == 404
+    assert client.post(url, json={"relogio": _relogio_a(), "data": "inválida"},
+                       headers=auth_headers(account.id)).status_code == 422
+
+
 def test_a1_presets_somam_uma_hora(client, account, auth_headers):
     resposta = client.get("/config/relogios/presets", headers=auth_headers(account.id))
     assert resposta.status_code == 200

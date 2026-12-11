@@ -82,6 +82,7 @@ export type ProgramSegment = ConfirmacaoPedido & {
   vinheta_encerramento_id?: number | null;
   vinheta_encerramento_audio?: boolean;
   vinheta_encerramento_texto?: string | null;
+  vinheta_encerramento_bloco?: { bloco_id: number; bloco_token: string; bloco_programa_id: number; as_run_evento_id: number } | null;
   // Posicoes do roteiro consumidas por este bloco (>1 quando o backend pulou vinheta desativada).
   passos_roteiro?: number;
   falas?: FalaItem[] | null;
@@ -226,6 +227,7 @@ export type LiveProgramResponse = ConfirmacaoPedido & {
   vinheta_encerramento_id?: number | null;
   vinheta_encerramento_audio?: boolean;
   vinheta_encerramento_texto?: string | null;
+  vinheta_encerramento_bloco?: { bloco_id: number; bloco_token: string; bloco_programa_id: number; as_run_evento_id: number } | null;
   // Posicoes do roteiro consumidas por este bloco (>1 quando o backend pulou vinheta desativada).
   passos_roteiro?: number;
   falas?: FalaItem[] | null;

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ajustarDuracao, formatarMinSeg, lerMinSeg, totais } from "../lib/relogio";
 import { EventoRelogio, PresetRelogio, RelogioHora } from "../lib/types";
+import { apiFetch } from "../lib/api";
 
 // Editor simples do relógio da hora (F1): escolher um preset e ajustar a duração de cada evento.
 // Os tempos são hipóteses de projeto (pesquisa §9); o backend valida de novo ao gravar.
@@ -25,6 +26,7 @@ const FERIADO_LABEL: Record<RelogioHora["em_feriado"], string> = {
 };
 
 type Props = {
+  programaId?: number | null;
   valor: RelogioHora | null;
   presets: PresetRelogio[];
   onChange: (relogio: RelogioHora | null) => void;
@@ -87,8 +89,30 @@ function CampoDuracao({ evento, indice, onAjustar }: {
   );
 }
 
-export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegundos, semFonteNoticia }: Props) {
+type Previa = { avisos: string[]; etapas: { chave: string; inicio: string; inicio_local: string; tipo_efetivo: string;
+  duracao_s: number; pecas: { tipo: string; id?: number; duracao_s?: number }[] }[] };
+
+export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegundos, semFonteNoticia, programaId }: Props) {
   const [erro, setErro] = useState("");
+  const [previa, setPrevia] = useState<Previa | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const consultaRef = useRef(0);
+  useEffect(() => { consultaRef.current += 1; setPrevia(null); setCarregando(false); }, [valor, programaId]);
+
+  async function conferir() {
+    if (!programaId || !valor) return;
+    const consulta = ++consultaRef.current;
+    setCarregando(true);
+    setErro("");
+    try {
+      const resultado = await apiFetch<Previa>(`/config/programas/${programaId}/previa-relogio`, {
+        method: "POST", body: JSON.stringify({ relogio: valor }),
+      });
+      if (consulta === consultaRef.current) setPrevia(resultado);
+    } catch {
+      if (consulta === consultaRef.current) setErro("Não foi possível conferir a grade. Tente novamente.");
+    } finally { if (consulta === consultaRef.current) setCarregando(false); }
+  }
 
   function escolher(id: string) {
     setErro("");
@@ -116,6 +140,23 @@ export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegu
 
   return (
     <div>
+      {valor && programaId && <div className="mb-3 space-y-2">
+        <button type="button" onClick={conferir} disabled={carregando} className="text-sm underline">
+          {carregando ? "Conferindo grade…" : "Conferir grade e peças"}
+        </button>
+        <p className="text-xs text-fg/65">Usa as peças e os horários salvos do programa e o relógio exibido. Salve as demais alterações antes de conferir.</p>
+        {previa && <div aria-live="polite" className="space-y-2 text-sm">
+          {previa.avisos.map((aviso, i) => <p key={i} role="status">{aviso}</p>)}
+          <details><summary>Ver sequência prevista</summary>
+            <ol className="max-h-80 overflow-auto space-y-1">
+              {previa.etapas.map(e => <li key={e.chave}>
+                {e.inicio_local.slice(11, 19)} · {e.tipo_efetivo} · {e.duracao_s} s
+                {e.pecas.map((p, i) => <span key={i}> · {p.tipo}{p.id ? ` #${p.id}` : ""}{p.duracao_s ? ` (${p.duracao_s} s)` : ""}</span>)}
+              </li>)}
+            </ol>
+          </details>
+        </div>}
+      </div>}
       <label htmlFor="relogio-hora" className={labelClass}>Relógio da hora</label>
       <select id="relogio-hora" className={inputClass} value={selecionado} onChange={(e) => escolher(e.target.value)}>
         <option value="">Sem relógio (segue a sequência de blocos)</option>

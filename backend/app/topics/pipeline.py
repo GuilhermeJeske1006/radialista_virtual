@@ -72,18 +72,20 @@ def _derivar_de_musicas(db: Session, account: Account, radios: list[RadioConfig]
         .all()
     )
     musicas_ja_vistas: set[int] = set()
+    from app.billing.contexto_ia import atribuicao_preparacao
     for historico in historicos:
         try:
-            assunto_musica = derivar_de_musica(db, historico, account.id)
-            if assunto_musica is not None and historico.song_id not in musicas_ja_vistas:
-                musicas_ja_vistas.add(historico.song_id)
-                musica = db.get(Musica, historico.song_id)
-                programa_da_musica = db.get(Programa, historico.programa_id)
-                if musica is not None:
-                    derivar_de_efemeride(
-                        db, musica, account.id,
-                        generos_extra=programa_da_musica.generos_musicais if programa_da_musica else None,
-                    )
+            programa_da_musica = db.get(Programa, historico.programa_id)
+            with atribuicao_preparacao(programa_da_musica):
+                assunto_musica = derivar_de_musica(db, historico, account.id)
+                if assunto_musica is not None and historico.song_id not in musicas_ja_vistas:
+                    musicas_ja_vistas.add(historico.song_id)
+                    musica = db.get(Musica, historico.song_id)
+                    if musica is not None:
+                        derivar_de_efemeride(
+                            db, musica, account.id,
+                            generos_extra=programa_da_musica.generos_musicais if programa_da_musica else None,
+                        )
         except Exception:
             logger.warning("Falha ao derivar assunto de musica: historico_id=%s", historico.id, exc_info=True)
             db.rollback()

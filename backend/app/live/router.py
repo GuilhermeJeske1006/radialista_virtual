@@ -390,6 +390,7 @@ class LiveProgramResponse(BaseModel):
     vinheta_encerramento_id: int | None = None
     vinheta_encerramento_audio: bool = False
     vinheta_encerramento_texto: str | None = None
+    vinheta_encerramento_bloco: dict | None = None
     # Quantas posicoes do roteiro este bloco consumiu. >1 quando vinhetas desativadas/sem
     # conteudo foram puladas -- o painel soma isso em total_falas, senao o proximo /proxima
     # cairia de volta num bloco que ja saiu.
@@ -533,7 +534,8 @@ def _buscar_programa(db: Session, radialista: RadioConfig, programa_id: int) -> 
     if programa is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Programa nao encontrado")
     from app.billing.contexto_ia import selecionar_programa
-    selecionar_programa(programa)
+    from app.whatsapp.atendimento import ocorrencia
+    selecionar_programa(programa, ocorrencia=ocorrencia(programa, radialista.timezone))
     return programa
 
 
@@ -942,7 +944,8 @@ def _registrar_fio_condutor(programa_id: int, texto: str) -> None:
 # similaridade -- so entre blocos do mesmo tipo, pra abertura de hoje nao ser comparada com
 # noticia de ontem (mesmo programa, blocos diferentes tendem a compartilhar vocabulario normal
 # da radio sem serem repeticao de verdade).
-_MAX_FALAS_HISTORICO_POR_CATEGORIA = 8
+_MAX_FALAS_HISTORICO_POR_CATEGORIA = 32
+_TTL_MEMORIA_EDITORIAL = 14 * 24 * 60 * 60
 
 def _historico_falas(programa_id: int, categoria: str) -> list[str]:
     return redis_client.lrange(f"falas_geradas:{programa_id}:{categoria}", 0, -1)
@@ -952,7 +955,7 @@ def _registrar_fala_gerada(programa_id: int, categoria: str, texto: str) -> None
     chave = f"falas_geradas:{programa_id}:{categoria}"
     redis_client.lpush(chave, texto)
     redis_client.ltrim(chave, 0, _MAX_FALAS_HISTORICO_POR_CATEGORIA - 1)
-    redis_client.expire(chave, _TTL_SESSAO_AO_VIVO)
+    redis_client.expire(chave, _TTL_MEMORIA_EDITORIAL)
 
 
 def _proxima_variacao(programa_id: int, chave: str, opcoes: list[str]) -> str:
@@ -1805,16 +1808,14 @@ def _ordenar_pela_mistura(db: Session, programa: Programa, pool: list, ultimas: 
 
 def _selecionar_flashback(db, programa, evitar_ids=None, evitar_titulos=None, custo_duracao=None, *,
                           plano_relogio: Plano | None = None):
-    from app.live.musical_curado import (INTERVALO_ARTISTA_MIN, ROTACAO_DIAS, artista_da_faixa, candidatos,
-                                         ordenar_por_rotacao)
+    from app.live.musical_curado import ROTACAO_DIAS, candidatos, ordenar_por_rotacao
     from app.live.identidade_musical import corresponde, versao_de_estudio
     ids, titulos, canais = _historico_musicas(programa.id)
     ids |= set(evitar_ids or ())
     titulos |= set(evitar_titulos or ())
-    limite = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=INTERVALO_ARTISTA_MIN)
-    recentes = db.query(MusicaHistorico).filter(
-        MusicaHistorico.programa_id == programa.id, MusicaHistorico.criado_em >= limite).all()
-    artistas = {artista_da_faixa(m.titulo, m.canal) for m in recentes}
+    from app.live.separacao_artistas import artistas_recentes
+    instante = plano_relogio.instante if plano_relogio else datetime.datetime.now(datetime.timezone.utc)
+    artistas = artistas_recentes(db, programa.id, instante)
     pool = candidatos(programa, artistas, titulos)
     # Rotação cíclica entre TODOS os programas da rádio: a obra que tocou há mais tempo (ou nunca) tem a vez.
     ultimas = _ultimas_execucoes_da_radio(db, programa.radio_config_id, ROTACAO_DIAS)
@@ -2884,6 +2885,20 @@ def gerar_proxima_fala(
         patrocinador_id=resposta.patrocinador_id, video_id=resposta.video_id, pedido_id=resposta.pedido_id,
     )
     _ligar_as_run_ao_bloco(db, resposta)
+    if resposta.vinheta_encerramento_id and resposta.bloco_id:
+        from app.models.canal_whatsapp import BlocoReproduzido
+        from uuid import uuid4
+        pai = db.get(BlocoReproduzido, resposta.bloco_id)
+        evento = registrar_envio(db, account.id, programa_id, "vinheta",
+            resposta.vinheta_encerramento_texto or "", vinheta_id=resposta.vinheta_encerramento_id)
+        bloco = BlocoReproduzido(account_id=account.id, programa_id=programa_id, ocorrencia=pai.ocorrencia,
+            token=uuid4().hex, tipo="vinheta", fala=resposta.vinheta_encerramento_texto or "",
+            reproducao={"as_run_evento_id": evento, "vinheta_id": resposta.vinheta_encerramento_id,
+                        "bloco_pai_id": pai.id, "papel": "encerramento"})
+        db.add(bloco)
+        db.commit()
+        resposta.vinheta_encerramento_bloco = {"bloco_id": bloco.id, "bloco_token": bloco.token,
+            "bloco_programa_id": programa_id, "as_run_evento_id": evento}
     return resposta
 
 
@@ -2895,7 +2910,8 @@ def _ligar_as_run_ao_bloco(db: Session, resposta: LiveProgramResponse) -> None:
 
     bloco = db.get(BlocoReproduzido, resposta.bloco_id)
     if bloco is not None:
-        bloco.reproducao = {**(bloco.reproducao or {}), "as_run_evento_id": resposta.as_run_evento_id}
+        bloco.reproducao = {**(bloco.reproducao or {}), "as_run_evento_id": resposta.as_run_evento_id,
+                            "vinheta_id": resposta.vinheta_id, "patrocinador_id": resposta.patrocinador_id}
         db.commit()
 
 

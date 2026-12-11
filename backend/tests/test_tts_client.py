@@ -535,7 +535,9 @@ def test_consumo_voz_conta_caracteres_enviados_e_aguarda_entrega(monkeypatch, st
     if stream:
         b''.join(resultado)
     # O cabeçalho (3) é crédito do provedor: a quantidade cobrada é o texto enviado.
-    concluir.assert_called_once_with('uso-voz', unidades={'caracteres': len('Texto bem maior que três caracteres.')},
+    custo = len('Texto bem maior que três caracteres.') / 1000 * tts_client.settings.ia_custo_tts[
+        tts_client.settings.elevenlabs_model]
+    concluir.assert_called_once_with('uso-voz', custo, unidades={'caracteres': len('Texto bem maior que três caracteres.')},
                                     entregue=None, request_id='req-consumo')
 
 

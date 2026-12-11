@@ -38,6 +38,22 @@ def _programa(db, account):
     return p
 
 
+def test_relatorio_reconhece_vinheta_sem_texto_pelo_as_run(db_session, account):
+    from app.models.as_run_evento import AsRunEvento
+    programa = _programa(db_session, account)
+    evento = AsRunEvento(account_id=account.id, programa_id=programa.id, tipo="vinheta",
+                         ordem=1, texto="", vinheta_id=31, status="confirmado")
+    db_session.add(evento)
+    db_session.flush()
+    db_session.add(BlocoReproduzido(account_id=account.id, programa_id=programa.id,
+        ocorrencia=f"{programa.id}:2026-12-10", token="vinheta", tipo="vinheta", fala="", estado="concluido",
+        reproducao={"as_run_evento_id": evento.id, "inicio_em": "2026-12-10T15:00:00+00:00",
+                    "fim_em": "2026-12-10T15:00:20+00:00"}))
+    db_session.commit()
+    resultado = relatorio(db_session, programa, datetime.date(2026, 12, 10), "America/Sao_Paulo")
+    assert resultado["vinhetas_distintas"] == 1
+
+
 def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
     programa = _programa(db_session, account)
     data = datetime.date(2026, 12, 2)
@@ -74,7 +90,7 @@ def test_relatorio_conta_so_o_que_foi_ao_ar(db_session, account):
     assert r["duracao_falas_segundos"] == 30 and r["perguntas_nos_comentarios"] == 0
     assert r["chamadas_sem_pedido"] == 0 and r["vinhetas_distintas"] == 0
     assert r["maior_silencio_ms"] == {"voz": 900, "musica": None}
-    assert r["silencios_acima_da_meta"] == {"voz": 1, "musica": 0}
+    assert r["silencios_acima_da_meta"] == {"voz": 1, "musica": None}
     assert r["passagens_por_tipo_de_final"] == {"fade": 1} and r["camas"] == ["Cama synthwave própria"]
     assert r["blocos_sem_faixa"] == []
 

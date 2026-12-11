@@ -742,6 +742,7 @@ export default function EditarProgramaForm({
         </div>
 
         <RelogioHoraEditor
+          programaId={idEfetivo}
           valor={programa.relogio_hora ?? null}
           presets={presetsRelogio}
           onChange={(relogio) => setPrograma({ ...programa, relogio_hora: relogio })}

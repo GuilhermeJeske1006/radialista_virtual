@@ -17,6 +17,8 @@ class ContaIA:
     funcionalidade: str = ""
     canal: str = "painel"
     programa_id: int | None = None
+    ocorrencia: str | None = None
+    fase: str | None = None
     # Assistente de suporte é custo da operação, absorvido pela Locufy: sem
     # cobrança nem bloqueio (conta inadimplente precisa perguntar como regularizar).
     faturavel: bool = True
@@ -181,22 +183,48 @@ def por_conta(funcionalidade):
 
         @wraps(func)
         def executar(*args, **kwargs):
-            account = signature.bind(*args, **kwargs).arguments["account"]
+            argumentos = signature.bind(*args, **kwargs).arguments
+            account = argumentos["account"]
             from app.guardrails.provedores import contexto_capacidade
             with contexto_conta(account), contexto_capacidade(prioridade=0 if funcionalidade == "programa_ao_vivo" else 2):
                 atual.get().canal = "worker"
                 atual.get().funcionalidade = funcionalidade
+                if argumentos.get("programa") is not None:
+                    selecionar_programa(argumentos["programa"])
+                atual.get().fase = "preparacao"
                 return func(*args, **kwargs)
         return executar
     return decorar
 
 
-def selecionar_programa(programa, funcionalidade=None):
+def selecionar_programa(programa, funcionalidade=None, *, ocorrencia=None):
     conta = atual.get()
     if conta:
+        if conta.programa_id != programa.id:
+            conta.ocorrencia = None
         conta.programa_id = programa.id
+        if ocorrencia is not None:
+            conta.ocorrencia = ocorrencia
         if funcionalidade:
             conta.funcionalidade = funcionalidade
+
+
+@contextmanager
+def atribuicao_preparacao(programa):
+    """Atribui a origem de material reutilizável sem debitá-lo de uma edição específica."""
+    conta = atual.get()
+    if conta is None:
+        yield
+        return
+    filha = copy(conta)
+    filha.programa_id = programa.id if programa is not None else None
+    filha.ocorrencia = None
+    filha.fase = "preparacao_compartilhada"
+    token = atual.set(filha)
+    try:
+        yield
+    finally:
+        atual.reset(token)
 
 
 def encerrar_contexto(sucesso):

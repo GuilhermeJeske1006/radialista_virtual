@@ -196,7 +196,7 @@ def gerar_fala(ctx, prompt: PromptEmissao, portas: PortasEmissao,
     avisos_oralidade = _avisos_oralidade(fala, ctx)
     instrucao_oralidade = instrucao_de_oralidade(avisos_oralidade)
     from app.live.musical_curado import ativo as curado_ativo, avisos_editoriais
-    editorial = avisos_editoriais(fala, ctx.memoria.historico,
+    editorial = avisos_editoriais(fala, (*ctx.memoria.falas_categoria, *ctx.memoria.historico),
                                   bordoes.saturadas(programa.id, ctx.tempo.instante)) if curado_ativo(programa) else []
     # Atribuição só é checada quando há UM fato central na pauta -- escalada lista várias manchetes.
     falta_atribuicao = (

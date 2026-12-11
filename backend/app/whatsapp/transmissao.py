@@ -47,6 +47,11 @@ def descartar_bloco(db, bloco, motivo: str) -> None:
         evento = db.get(AsRunEvento, evento_id)
         if evento is not None and evento.status == "enviado":
             evento.status = "cancelado"
+    if bloco.tipo == "encerramento":
+        for filha in db.query(BlocoReproduzido).filter_by(programa_id=bloco.programa_id,
+                ocorrencia=bloco.ocorrencia, estado="preparado", tipo="vinheta").all():
+            if (filha.reproducao or {}).get("bloco_pai_id") == bloco.id:
+                descartar_bloco(db, filha, motivo)
 
 
 def acompanhar_geracao(func):
@@ -62,6 +67,10 @@ def acompanhar_geracao(func):
         from app.whatsapp.atendimento import ocorrencia
         fala = resultado.fala or ""
         perguntas = re.findall(r"[^.!?\n]+\?", fala)
+        from app.live.relogio import CONFIG_PADRAO, instante_previsto, ler_inicio_previsto
+        previsto, aceito = instante_previsto(
+            ler_inicio_previsto(getattr(parametros.get("dados"), "inicio_previsto", None)),
+            datetime.datetime.now(datetime.timezone.utc), CONFIG_PADRAO)
         bloco = BlocoReproduzido(
             account_id=account.id, programa_id=programa.id, ocorrencia=ocorrencia(programa, radio.timezone),
             token=uuid.uuid4().hex, tipo=resultado.tipo, fala=fala[:16000],
@@ -70,6 +79,7 @@ def acompanhar_geracao(func):
                      "pergunta": perguntas[-1].strip() if perguntas else ""},
             musica={"titulo": resultado.titulo_musica, "planejadas": _planejadas(resultado)}
             if resultado.video_id else {},
+            reproducao={"inicio_previsto": previsto.isoformat() if aceito else None},
         )
         db.add(bloco)
         db.flush()

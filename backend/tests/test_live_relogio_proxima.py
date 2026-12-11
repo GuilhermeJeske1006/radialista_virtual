@@ -382,7 +382,8 @@ def test_reserva_percorre_os_salvos_ate_faixa_que_cabe_no_relogio(
     dados = _post(client, account, auth_headers, radialista, programa, inicio_previsto="2026-11-10T12:00:10-03:00")
 
     assert (dados["tipo"], dados["video_id"], dados["duracao_prevista_s"]) == ("musica", "video-5", 252)
-    assert resolver.call_count == (6 if com_cota else 0)
+    # Obras sem metadados de período são rejeitadas antes de consumir buscas externas.
+    assert resolver.call_count == (1 if com_cota else 0)
     assert [m.video_id for m in db_session.query(MusicaHistorico).all()] == ["video-5"]
 
 

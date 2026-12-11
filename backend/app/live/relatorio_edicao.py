@@ -19,6 +19,7 @@ from app.models.canal_whatsapp import BlocoReproduzido
 from app.models.fila_ao_vivo import FilaAoVivo
 from app.models.programa import Programa
 from app.models.radio_config import RadioConfig
+from app.models.as_run_evento import AsRunEvento
 
 EXPRESSOES_CONTADAS = ("depois", "almoço", "aumenta esse volume")
 # metas das passagens, em milissegundos de silêncio antes de o som entrar
@@ -55,6 +56,17 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     falas = [b.fala for b, _ in no_ar if b.fala.strip() and b.tipo not in ("vinheta", "patrocinador")]
     comentarios = [b.fala for b, _ in no_ar if b.tipo == "comentario" and b.fala.strip()]
     vinhetas = [b for b, _ in no_ar if b.tipo == "vinheta"]
+    eventos = {e.id: e for e in db.query(AsRunEvento).filter_by(programa_id=programa.id).filter(
+        AsRunEvento.id.in_([r["as_run_evento_id"] for _, r in no_ar if r.get("as_run_evento_id")])).all()}
+    ids_vinhetas = set()
+    for b in vinhetas:
+        registro = b.reproducao or {}
+        evento = eventos.get(registro.get("as_run_evento_id"))
+        identificador = registro.get("vinheta_id") or (evento.vinheta_id if evento else None)
+        if identificador:
+            ids_vinhetas.add(("id", identificador))
+        elif b.fala.strip():
+            ids_vinhetas.add(("texto", b.fala.strip()))
     inicios = [_instante(r["inicio_em"]) for _, r in no_ar]
     horas = max(1.0, (max(inicios) - min(inicios)).total_seconds() / 3600) if inicios else 1.0
 
@@ -62,7 +74,7 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     planejadas = {f["video_id"]: f for b, _ in reproducoes for f in (b.musica or {}).get("planejadas") or ()}
     # O painel nem sempre manda o artista da faixa executada: vem da planejada com o mesmo vídeo.
     obras = [(f.get("canal") or planejadas.get(f["video_id"], {}).get("canal", ""), f["titulo"],
-              _instante(r.get("fim_em"))) for b, r in no_ar for f in (b.musica or {}).get("executadas") or ()]
+              _instante(r.get("inicio_em"))) for b, r in no_ar for f in (b.musica or {}).get("executadas") or ()]
 
     silencios = [s for _, r in no_ar for s in r.get("silencios") or ()]
     passagens = Counter(t.get("tipo_final") or "sem_medida" for _, t in tentativas if t["resultado"] == "concluida")
@@ -91,7 +103,27 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
     inicio = min(inicios, default=None)
     inicio_programado = datetime.datetime.combine(data, programa.horario_inicio, ZoneInfo(timezone))
     pares = [(a, t) for a, t, _ in obras]
+    from app.models.consumo_flex import UsoIA
+    from app.billing.relatorio_edicao import resumir
+    fim_programado = inicio_programado + datetime.timedelta(days=1) if programa.horario_fim <= programa.horario_inicio else inicio_programado
+    fim_programado = fim_programado.replace(hour=programa.horario_fim.hour, minute=programa.horario_fim.minute)
+    usos = db.query(UsoIA).filter(UsoIA.account_id == db.get(RadioConfig, programa.radio_config_id).account_id,
+        UsoIA.iniciado_em >= inicio_programado - datetime.timedelta(days=1),
+        UsoIA.iniciado_em < fim_programado + datetime.timedelta(minutes=15)).all()
+    atribuiveis = [u for u in usos if (u.contexto or {}).get("programa_id") == programa.id
+                  and ((u.contexto or {}).get("ocorrencia") == ocorrencia
+                       or (not (u.contexto or {}).get("ocorrencia")
+                           and (u.contexto or {}).get("fase") != "preparacao_compartilhada"
+                           and _utc(u.iniciado_em) >= inicio_programado))]
+    compartilhados = [u for u in usos if (u.contexto or {}).get("programa_id") == programa.id
+                     and (u.contexto or {}).get("fase") == "preparacao_compartilhada"]
+    from app.live.musical_curado import formula_abertura
+    custos = resumir(atribuiveis)
+    custos["base_comercial_por_fala_no_ar"] = round(custos["base_comercial"] / len(falas)) if falas else None
     return {
+        "custos": custos,
+        "custos_preparacao_compartilhada_na_janela": resumir(compartilhados),
+        "falas_por_formula_abertura": dict(Counter(formula_abertura(f) for f in falas)),
         "ocorrencia": ocorrencia,
         "blocos": dict(Counter(b.estado for b in blocos)),
         "fora_do_horario": len(tocados) - len(no_ar),
@@ -103,7 +135,7 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
         "perguntas_nos_comentarios": sum("?" in f for f in comentarios),
         "comentarios": len(comentarios),
         "chamadas_sem_pedido": sum(b.tipo == "chamada_ouvinte" for b, _ in no_ar) if not pedidos else None,
-        "vinhetas_distintas": len({b.fala.strip() for b in vinhetas if b.fala.strip()}),
+        "vinhetas_distintas": len(ids_vinhetas),
         "falas_por_hora": round(len(falas) / horas, 1),
         "musicas_executadas": len(obras),
         "falhas_de_faixa": [f"{t['titulo']}: {t.get('motivo') or t['resultado']}" for _, t in tentativas
@@ -114,7 +146,9 @@ def relatorio(db, programa, data: datetime.date, timezone: str) -> dict:
         "maior_silencio_ms": {antes: max((s["ms"] for s in silencios if s["antes"] == antes), default=None)
                               for antes in META_SILENCIO_MS},
         "silencios_acima_da_meta": {antes: sum(s["antes"] == antes and s["ms"] > meta for s in silencios)
+                                    if any(s["antes"] == antes for s in silencios) else None
                                     for antes, meta in META_SILENCIO_MS.items()},
+        "blocos_com_telemetria_de_silencio": sum(bool(r.get("silencios")) for _, r in no_ar),
         "passagens_por_tipo_de_final": dict(passagens),
         "camas": sorted({r["cama"] for _, r in no_ar if r.get("cama")}),
         "anuncios_divergentes": [b.id for b, r in no_ar if r.get("anuncio_divergente")],

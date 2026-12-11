@@ -2151,11 +2151,39 @@ export function useLiveEngine() {
       // Vinheta de encerramento do programa (fora da estrutura_blocos) fecha a transmissao
       // logo depois da despedida.
       if (novaFala.vinheta_encerramento_id && programaAtivoRef.current) {
+        const blocoVinheta = novaFala.vinheta_encerramento_bloco;
+        const radialistaId = radialistaIdRef.current;
+        const programaId = programaIdRef.current;
         const audioVinheta = await obterAudioVinhetaEncerramento(novaFala);
         if (execucaoAtualRef.current !== minhaExecucao) return;
+        let terminou = false;
+        let duracaoVinheta = 0;
+        // A peça final tem execução própria; baixar o arquivo não confirma que ele tocou.
+        await filaEventosRef.current;
+        if (execucaoAtualRef.current !== minhaExecucao) {
+          if (audioVinheta) URL.revokeObjectURL(audioVinheta);
+          return;
+        }
+        if (blocoVinheta) await informarBloco(blocoVinheta, "reproduzindo").catch(() => {
+          setErro("Não foi possível registrar o início da vinheta de encerramento.");
+        });
         if (audioVinheta) {
-          await reproduzirAudioPreparado(audioVinheta, novaFala.vinheta_encerramento_texto ?? "");
+          duracaoVinheta = await reproduzirAudioPreparado(audioVinheta, novaFala.vinheta_encerramento_texto ?? "", () => { terminou = true; });
           URL.revokeObjectURL(audioVinheta);
+        }
+        const resultadoVinheta = terminou ? "concluido" :
+          execucaoAtualRef.current !== minhaExecucao || !programaAtivoRef.current ? "interrompido" : "falhou";
+        if (blocoVinheta) {
+          const status = statusAsRunDoBloco(resultadoVinheta);
+          await informarBloco(blocoVinheta, resultadoVinheta, { duracao_s: duracaoVinheta,
+            motivo: !audioVinheta ? "audio_indisponivel" : undefined }).catch(() => {
+              setErro("O resultado da vinheta de encerramento não foi confirmado.");
+            });
+          if (status && radialistaId && programaId) {
+            await relatarAsRun(radialistaId, programaId, blocoVinheta.as_run_evento_id, status).catch(() => {
+              setErro("A vinheta de encerramento ficou sem confirmação no as-run.");
+            });
+          }
         }
         if (execucaoAtualRef.current !== minhaExecucao) return;
       }
