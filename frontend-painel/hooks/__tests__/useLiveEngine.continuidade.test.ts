@@ -2,6 +2,7 @@ import { act, renderHook, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useLiveEngine } from "../useLiveEngine";
 import { PROGRAMA_VAZIO } from "../../lib/types";
+import { ApiError } from "../../lib/api";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), proxima: vi.fn(), tts: vi.fn(), audio: vi.fn() }));
 vi.mock("../../lib/api", () => ({
@@ -86,4 +87,15 @@ it("não cobra novamente uma linha multivoz que o backend já tentou preparar", 
   });
   expect(mocks.tts).not.toHaveBeenCalled();
   await act(async () => { result.current.pausarPrograma(); });
+});
+
+it("outro player ativo interrompe a tentativa sem gerar TTS de contingência", async () => {
+  mocks.proxima.mockRejectedValueOnce(new ApiError(409, "Outro player está transmitindo este programa"));
+  const hook = renderHook(() => useLiveEngine());
+  await act(async () => {});
+  act(() => hook.result.current.selecionarPrograma(hook.result.current.programasTodos[0]));
+  await act(async () => { hook.result.current.iniciarPrograma(); });
+  expect(hook.result.current.programaAtivo).toBe(false);
+  expect(mocks.tts).not.toHaveBeenCalled();
+  expect(mocks.proxima).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,5 @@
+import { tratarSessaoRecusada } from "./sessaoAoVivo";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export class ApiError extends Error {
@@ -25,10 +27,12 @@ async function requisitar(path: string, options: RequestInit, timeoutMs?: number
   const controller = timeoutMs ? new AbortController() : null;
   const timeoutId = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    return await fetch(`${API_URL}${path}`, {
+    const response = await fetch(`${API_URL}${path}`, {
       ...options,
       signal: controller?.signal ?? options.signal,
     });
+    if (response.status === 401 && path !== "/auth/login") tratarSessaoRecusada();
+    return response;
   } catch (erro) {
     if (controller?.signal.aborted) {
       throw new ApiError(408, "Tempo esgotado ao preparar a proxima fala");
@@ -54,9 +58,6 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   // app/auth/router.py::login). Redirecionar nesse caso recarregava a pagina de login antes
   // do catch do form rodar, apagando a mensagem de erro sem o usuario nunca ver o motivo.
   if (response.status === 401 && path !== "/auth/login") {
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
-    }
     throw new ApiError(401, "Nao autenticado");
   }
 
@@ -86,12 +87,9 @@ export async function apiFetchComTimeout<T>(path: string, options: RequestInit, 
 // Usada pra multipart/form-data (upload de arquivo) -- nao seta content-type manualmente,
 // o browser gera o boundary sozinho a partir do FormData.
 export async function apiFetchForm<T>(path: string, formData: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, { method, body: formData, credentials: "include" });
+  const response = await requisitar(path, { method, body: formData, credentials: "include" });
 
   if (response.status === 401) {
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
-    }
     throw new ApiError(401, "Nao autenticado");
   }
 

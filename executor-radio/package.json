@@ -1,0 +1,15 @@
+{
+  "name": "locufy-executor-radio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Executor de áudio dedicado ao computador da rádio",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node run.cjs .",
+    "test": "node --test test/*.test.cjs",
+    "test:smoke": "node run.cjs test/smoke.cjs"
+  },
+  "dependencies": {
+    "electron": "45.7.0"
+  }
+}

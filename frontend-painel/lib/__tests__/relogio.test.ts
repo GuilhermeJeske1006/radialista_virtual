@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { ajustarDuracao, formatarMinSeg, lerMinSeg, recalcularInicios, totais } from "../relogio";
+import { adicionarPassagens, ajustarDuracao, formatarMinSeg, lerMinSeg, recalcularInicios, totais } from "../relogio";
 import { relogioA } from "./relogioFixtures";
 
 describe("relógio da hora (edição)", () => {
+  it("adiciona passagens sem deslocar eventos, duplicar vinhetas ou alterar a hora", () => {
+    const antes = relogioA();
+    const depois = adicionarPassagens(antes, 1).relogio!;
+    expect(depois.eventos.filter(e => e.tipo === "passagem")).toHaveLength(5);
+    expect(totais(depois.eventos).total_s).toBe(3600);
+    for (const evento of antes.eventos) {
+      expect(depois.eventos.some(e => e.rotulo === evento.rotulo && e.inicio_s === evento.inicio_s)).toBe(true);
+    }
+    expect(adicionarPassagens(depois, 1).relogio).toEqual(depois);
+    expect(adicionarPassagens(antes, 2).relogio!.eventos.filter(e => e.tipo === "passagem")).toHaveLength(3);
+  });
   it("formata e lê mm:ss", () => {
     expect(formatarMinSeg(40)).toBe("00:40");
     expect(formatarMinSeg(3600)).toBe("60:00");

@@ -384,7 +384,12 @@ def test_por_blocos_em_programa_com_relogio_alimenta_pecas_e_emoldura_intervalo(
 
     programa = db_session.get(Programa, p1["id"])
     pecas = _pecas_do_relogio(db_session, account, programa)
-    assert len(pecas.vinhetas_abertura) >= 2  # automática + manual na rotação
+    # Antes: automática + manual na rotação. Agora o vínculo explícito tem prioridade.
+    assert [v.id for v in pecas.vinhetas_abertura] == [v_ab["id"]]
+    assert pecas.vinhetas_abertura[0].nome == "ab_manual"
+    alternado = _pecas_do_relogio(db_session, account, programa,
+                                relogio=r.PRESETS["A"].model_copy(update={"preferir_abertura_vinculada": False}))
+    assert len(alternado.vinhetas_abertura) >= 2
     assert any(p.id == v_ab["id"] for p in pecas.vinhetas_abertura)
     assert [p.id for p in pecas.vinhetas_ida_intervalo] == [v_ida["id"]]
     assert [p.id for p in pecas.vinhetas_volta_intervalo] == [v_volta["id"]]
@@ -399,6 +404,12 @@ def test_por_blocos_em_programa_com_relogio_alimenta_pecas_e_emoldura_intervalo(
     decisao = r._Decisao(espelho, oc, oc.inicio, r.formato_pelo_booleano(False), None, set(), pecas, r.CONFIG_PADRAO)
     pecas_abertura = decisao._pecas_da_etapa(espelho[0])
     assert sum(1 for _, tipo, _ in pecas_abertura if tipo == "vinheta") == 1
+    from app.live.previa_relogio import previa
+    preview = previa(programa, r.PRESETS["A"], oc.data, "UTC", pecas)
+    abertura_preview = [p for p in preview["etapas"][0]["pecas"] if p["tipo"] == "vinheta"]
+    abertura_player = [p for _, tipo, p in pecas_abertura if tipo == "vinheta"]
+    assert [p["id"] for p in abertura_preview] == [p.id for p in abertura_player]
+    assert abertura_preview[0]["nome"] == "ab_manual"
 
     etapa_intervalo = next(e for e in espelho if e.tipo_efetivo == "intervalo")
     itens_break = decisao._itens_do_intervalo(etapa_intervalo)

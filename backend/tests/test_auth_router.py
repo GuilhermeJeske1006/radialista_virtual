@@ -69,6 +69,42 @@ def test_login_com_credenciais_corretas(client):
     assert resposta.json()["token_type"] == "bearer"
 
 
+def test_renovar_sessao_valida_estende_cookie_sem_expor_token(client):
+    with freeze_time("2026-12-11T12:00:00Z"):
+        registro = _registrar(client)
+        original = registro.cookies[COOKIE_TOKEN]
+    with freeze_time("2026-12-11T12:05:00Z"):
+        resposta = client.post("/auth/renovar")
+    assert resposta.status_code == 200
+    assert resposta.cookies[COOKIE_TOKEN] != original
+    assert "HttpOnly" in resposta.headers["set-cookie"]
+    assert resposta.headers["cache-control"] == "no-store"
+    assert "access_token" not in resposta.json()
+
+
+def test_renovar_sem_cookie_ou_com_token_expirado_exige_login(client, caplog):
+    assert client.post("/auth/renovar").status_code == 401
+    assert "motivo=ausente" in caplog.text
+    with freeze_time("2026-12-01T12:00:00Z"):
+        registro = _registrar(client)
+    with freeze_time("2026-12-11T12:00:00Z"):
+        resposta = client.post("/auth/renovar", headers={"Authorization": f"Bearer {registro.json()['access_token']}"})
+    assert resposta.status_code == 401
+    assert "set-cookie" not in resposta.headers
+    assert "motivo=expirada" in caplog.text
+
+
+def test_renovar_usuario_desativado_nao_recupera_acesso(client, db_session):
+    from app.models.usuario import Usuario
+    _registrar(client)
+    usuario = db_session.query(Usuario).filter_by(email="fulano@example.com").one()
+    usuario.ativo = False
+    db_session.commit()
+    resposta = client.post("/auth/renovar")
+    assert resposta.status_code == 401
+    assert "set-cookie" not in resposta.headers
+
+
 def test_registro_seta_cookie_httponly_de_sessao(client):
     resposta = _registrar(client)
     assert COOKIE_TOKEN in resposta.cookies

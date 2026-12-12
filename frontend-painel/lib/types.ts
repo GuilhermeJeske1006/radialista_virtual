@@ -252,6 +252,7 @@ export type RelogioHora = {
   preset: "A" | "B" | "C" | null;
   eventos: EventoRelogio[];
   em_feriado: "mesmo" | "sem_intervalos" | "sem_relogio";
+  preferir_abertura_vinculada?: boolean;
 };
 
 export type TotaisRelogio = { musica_s: number; fala_s: number; intervalo_s: number };

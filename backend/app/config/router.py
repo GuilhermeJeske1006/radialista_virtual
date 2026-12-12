@@ -2028,7 +2028,7 @@ def previa_relogio_programa(
         data = datetime.date.fromisoformat(dados["data"]) if dados.get("data") else datetime.datetime.now(ZoneInfo(radio.timezone)).date()
     except (ValidationError, ValueError, TypeError) as erro:
         raise HTTPException(status_code=422, detail="Informe uma data e um relógio válidos.") from erro
-    resultado = previa(programa, relogio, data, radio.timezone, _pecas_do_relogio(db, account, programa))
+    resultado = previa(programa, relogio, data, radio.timezone, _pecas_do_relogio(db, account, programa, relogio=relogio))
     from app.live.musical_curado import ativo, candidatos
     if ativo(programa):
         from app.live.validar_catalogo import conferir

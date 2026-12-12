@@ -126,6 +126,7 @@ class RelogioHora(BaseModel):
     preset: Literal["A", "B", "C"] | None = None
     eventos: list[EventoRelogio]
     em_feriado: Literal["mesmo", "sem_intervalos", "sem_relogio"] = "mesmo"
+    preferir_abertura_vinculada: bool = True
 
     @field_validator("eventos")
     @classmethod
@@ -336,6 +337,7 @@ TIPOS_NOTICIOSOS = ("noticia", "servico", "reportagem", "atualizacao")
 class Peca:
     id: int
     duracao_s: float
+    nome: str = ""
 
 
 @dataclass(frozen=True)

@@ -181,6 +181,14 @@ def login(dados: LoginRequest, response: Response, db: Session = Depends(get_db)
     raise credenciais_invalidas
 
 
+@router.post("/renovar", dependencies=[Depends(limitar_por_ip("auth_renovar", limite=30, janela_segundos=60))])
+def renovar_sessao(response: Response, usuario: Usuario = Depends(get_current_usuario)):
+    """Renova somente uma sessão ainda válida de um usuário ativo."""
+    definir_cookie_sessao(response, criar_token(usuario.id))
+    response.headers["Cache-Control"] = "no-store"
+    return {"usuario_id": usuario.id, "account_id": usuario.account_id}
+
+
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response):
     limpar_cookie_sessao(response)

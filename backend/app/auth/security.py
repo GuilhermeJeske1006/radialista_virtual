@@ -1,7 +1,7 @@
 import datetime
 
 from fastapi import Response
-from jose import JWTError, jwt
+from jose import ExpiredSignatureError, JWTError, jwt
 from passlib.context import CryptContext
 
 from app.config.settings import settings
@@ -58,18 +58,28 @@ def limpar_cookie_sessao(response: Response, cookie_name: str = COOKIE_TOKEN) ->
 
 
 def decodificar_token(token: str, tipo_esperado: str = "usuario") -> int | None:
+    return diagnosticar_token(token, tipo_esperado)[0]
+
+
+def diagnosticar_token(token: str, tipo_esperado: str = "usuario") -> tuple[int | None, str | None]:
+    """Valida assinatura e prazo; devolve somente o motivo, nunca o token, ao diagnóstico."""
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    except ExpiredSignatureError:
+        return None, "expirada"
     except JWTError:
-        return None
+        return None, "invalida"
 
     # Payload sem "tipo" e' token de tenant emitido antes dessa distincao existir --
     # trata como "usuario" pra nao derrubar sessao de quem ja tava logado.
     if payload.get("tipo", "usuario") != tipo_esperado:
-        return None
+        return None, "perfil_incorreto"
 
     sub = payload.get("sub")
     if sub is None:
-        return None
+        return None, "invalida"
 
-    return int(sub)
+    try:
+        return int(sub), None
+    except (TypeError, ValueError):
+        return None, "invalida"

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch, apiFetchBlob, apiFetchComTimeout, apiFetchForm, ApiError } from "../api";
+import { protegerSessaoAoVivo, restaurarSessaoAoVivo, sessaoAoVivoPendente, EVENTO_SESSAO_AO_VIVO } from "../sessaoAoVivo";
 
 function respostaJson(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -17,6 +18,26 @@ afterEach(() => {
 });
 
 describe("apiFetch", () => {
+  it("preserva a tela ao vivo em 401 de todos os transportes e avisa só uma vez", async () => {
+    const liberar = protegerSessaoAoVivo();
+    const aviso = vi.fn();
+    window.addEventListener(EVENTO_SESSAO_AO_VIVO, aviso);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(respostaJson({}, 401))));
+    try {
+      for (const chamada of [() => apiFetch("/teste"), () => apiFetchBlob("/teste"),
+        () => apiFetchForm("/teste", new FormData()), () => apiFetchComTimeout("/teste", {}, 1000)]) {
+        await expect(chamada()).rejects.toMatchObject({ status: 401 });
+      }
+      expect(sessaoAoVivoPendente()).toBe(true);
+      expect(aviso).toHaveBeenCalledTimes(1);
+      expect(window.location.pathname).not.toBe("/login");
+      restaurarSessaoAoVivo();
+      expect(sessaoAoVivoPendente()).toBe(false);
+    } finally {
+      window.removeEventListener(EVENTO_SESSAO_AO_VIVO, aviso);
+      liberar();
+    }
+  });
   it("mostra a mensagem de um bloqueio estruturado sem expor JSON ao usuário", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respostaJson({
       detail: { codigo: "orcamento_ia_esgotado", mensagem: "Limite de geração atingido." },

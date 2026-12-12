@@ -20,6 +20,7 @@ import { BibliotecaAudioItem, temAudio } from "../../lib/bibliotecaAudio";
 import { CategoriaVinheta } from "../../lib/types";
 import { useLiveEngine } from "../../hooks/useLiveEngine";
 import InstalarAppAviso from "../../components/live/InstalarAppAviso";
+import SessaoAoVivoAviso from "../../components/live/SessaoAoVivoAviso";
 import { useAoVivoUnico } from "../../lib/aoVivoUnico";
 import { rodandoComoApp } from "../../lib/instalarApp";
 import { useExigirAssinatura } from "../../components/AssinaturaGate";
@@ -81,6 +82,7 @@ export default function LivePage() {
 
   return (
     <AppShell title="Ao vivo" maxWidthClassName="max-w-[1600px]" noAr={engine.programaAtivo}>
+      <SessaoAoVivoAviso ativa={engine.programaAtivo} />
       <div id="yt-players-root" className="pointer-events-none fixed left-[-9999px] top-0 h-px w-px overflow-hidden">
         <div id="yt-live-player" />
         <div id="yt-bg-player" />

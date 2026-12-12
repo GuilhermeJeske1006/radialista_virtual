@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ajustarDuracao, formatarMinSeg, lerMinSeg, totais } from "../lib/relogio";
+import { adicionarPassagens, ajustarDuracao, formatarMinSeg, lerMinSeg, totais } from "../lib/relogio";
 import { EventoRelogio, PresetRelogio, RelogioHora } from "../lib/types";
 import { apiFetch } from "../lib/api";
 
@@ -90,12 +90,13 @@ function CampoDuracao({ evento, indice, onAjustar }: {
 }
 
 type Previa = { avisos: string[]; etapas: { chave: string; inicio: string; inicio_local: string; tipo_efetivo: string;
-  duracao_s: number; pecas: { tipo: string; id?: number; duracao_s?: number }[] }[] };
+  duracao_s: number; pecas: { tipo: string; id?: number; nome?: string; duracao_s?: number }[] }[] };
 
 export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegundos, semFonteNoticia, programaId }: Props) {
   const [erro, setErro] = useState("");
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const [frequencia, setFrequencia] = useState(1);
   const consultaRef = useRef(0);
   useEffect(() => { consultaRef.current += 1; setPrevia(null); setCarregando(false); }, [valor, programaId]);
 
@@ -151,7 +152,7 @@ export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegu
             <ol className="max-h-80 overflow-auto space-y-1">
               {previa.etapas.map(e => <li key={e.chave}>
                 {e.inicio_local.slice(11, 19)} · {e.tipo_efetivo} · {e.duracao_s} s
-                {e.pecas.map((p, i) => <span key={i}> · {p.tipo}{p.id ? ` #${p.id}` : ""}{p.duracao_s ? ` (${p.duracao_s} s)` : ""}</span>)}
+                {e.pecas.map((p, i) => <span key={i}> · {p.nome || p.tipo}{p.id ? ` #${p.id}` : ""}{p.duracao_s ? ` (${p.duracao_s} s)` : ""}</span>)}
               </li>)}
             </ol>
           </details>
@@ -172,6 +173,24 @@ export default function RelogioHoraEditor({ valor, presets, onChange, janelaSegu
       )}
       {valor && soma && (
         <div className="mt-3 space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={valor.preferir_abertura_vinculada !== false}
+              onChange={e => onChange({ ...valor, preferir_abertura_vinculada: e.target.checked })} />
+            Priorizar abertura vinculada pela rádio; usar automática quando faltar
+          </label>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor="frequencia-passagens">Adicionar vinheta a cada</label>
+            <select id="frequencia-passagens" value={frequencia} className={inputClass + " !w-auto"}
+              onChange={e => setFrequencia(Number(e.target.value))}>
+              {[1, 2, 3].map(n => <option key={n} value={n}>{n === 1 ? "1 janela musical" : `${n} janelas musicais`}</option>)}
+            </select>
+            <button type="button" className="underline" onClick={() => {
+              const resultado = adicionarPassagens(valor, frequencia);
+              setErro(resultado.erro || "");
+              if (resultado.relogio) onChange(resultado.relogio);
+            }}>Aplicar na grade</button>
+            <p className="text-xs text-fg/65">Reserva 15 s de música por nova passagem e preserva os horários. Confira as peças e salve a grade.</p>
+          </div>
           <ul className="space-y-1 text-xs text-fg/65">
             <li>
               Com relógio, a sequência deixa de rodar em loop: a ordem vem do horário. Vinhetas de abertura e

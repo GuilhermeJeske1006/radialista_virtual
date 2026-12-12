@@ -28,6 +28,7 @@ def listar_vinhetas_pool(
     account_id: int,
     programa_id: int,
     papel: str,
+    *, preferir_vinculadas: bool = False,
 ) -> list[BibliotecaAudioItem]:
     """Devolve todas as vinhetas ativas com conteúdo elegíveis para ``(programa_id, papel)``.
 
@@ -53,6 +54,10 @@ def listar_vinhetas_pool(
         if item.id not in vistos and _tem_conteudo(item):
             vistos.add(item.id)
             itens.append(item)
+
+    # Abertura escolhida pela rádio não deve disputar o dia com uma abertura automática.
+    if preferir_vinculadas and itens:
+        return itens
 
     diretas = (
         db.query(BibliotecaAudioItem)

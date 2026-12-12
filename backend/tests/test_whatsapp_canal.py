@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 from freezegun import freeze_time
 
@@ -31,7 +31,7 @@ from app.models.radio_config import RadioConfig
 from app.whatsapp.atendimento import ocorrencia
 from app.whatsapp.eventos import registrar, depois
 from app.whatsapp.locks import bloquear_conversa
-from app.whatsapp.transmissao import contexto_publico, evento_player, EventoPlayer
+from app.whatsapp.transmissao import contexto_publico, evento_player, EventoPlayer, reservar_player
 from app.whatsapp.worker import persistir, processar_entrada, processar_envio
 
 
@@ -289,6 +289,34 @@ def bloco(db, canal):
 
 def confirmar_bloco(db, canal, b, estado, player="player-teste-1"):
     return evento_player(b.id, EventoPlayer(token=b.token, player_id=player, estado=estado), canal[0], db)
+
+
+def test_reserva_player_recusa_outra_aba_antes_da_ia(client, db_session, canal, auth_headers, monkeypatch):
+    a, r, p = canal
+    chamadas = []
+    monkeypatch.setattr("app.live.router._gerar_proxima_fala", lambda **kw: chamadas.append(kw))
+    with freeze_time("2026-12-11T15:00:00Z") as relogio:
+        reservar_player(db_session, a.id, r.id, p.id, "player-executor")
+        resposta = client.post(f"/live/{r.id}/programas/{p.id}/proxima", headers=auth_headers(a.id),
+                               json={"player_id": "player-navegador"})
+        assert resposta.status_code == 409
+        assert chamadas == []
+        reservar_player(db_session, a.id, r.id, p.id, "player-executor")
+        relogio.tick(datetime.timedelta(seconds=121))
+        reservar_player(db_session, a.id, r.id, p.id, "player-navegador")
+
+
+def test_diagnostico_heartbeat_nao_confirma_bloco_e_limita_historico(db_session, canal):
+    b = bloco(db_session, canal)
+    confirmar_bloco(db_session, canal, b, "reproduzindo")
+    for _ in range(15):
+        evento_player(b.id, EventoPlayer(token=b.token, player_id="player-teste-1", estado="heartbeat",
+            diagnostico={"evento": "visibilitychange", "visibilidade": "hidden", "online": False,
+                         "atraso_timer_ms": 4000, "executor": True}), canal[0], db_session)
+    db_session.refresh(b)
+    assert b.estado == "reproduzindo"
+    assert len(b.reproducao["diagnosticos"]) == 12
+    assert b.reproducao["diagnosticos"][-1]["visibilidade"] == "hidden"
 
 
 def test_preparo_nao_vira_contexto_e_outro_player_nao_confirma(db_session, canal):
@@ -615,3 +643,50 @@ def test_postgres_eventos_concorrentes_tem_ordem_de_commit(postgres):
     assert sorted(resultados) == [1, 2]
     with postgres() as db:
         assert [e["id"] for e in depois(db, aid, 0)] == [1, 2]
+
+
+def test_postgres_heartbeat_e_geracao_concorrentes_nao_deadlockam(postgres):
+    """Reproduz o ciclo real: geração segura Account; heartbeat segura Programa e pede Account."""
+    with postgres() as db:
+        a = Account(nome_radio="Concorrência")
+        db.add(a)
+        db.flush()
+        r = RadioConfig(account_id=a.id, nome_locutor="Ana", timezone="America/Sao_Paulo")
+        db.add(r)
+        db.flush()
+        p = Programa(radio_config_id=r.id, nome="Programa", horario_inicio=datetime.time(0),
+                     horario_fim=datetime.time(23, 59, 59))
+        db.add(p)
+        db.commit()
+        b = bloco(db, (a, r, p))
+        aid, pid, bid, token = a.id, p.id, b.id, b.token
+    conta_travada, programa_travado = threading.Event(), threading.Event()
+    engine = postgres.kw["bind"]
+
+    def observar(conn, cursor, statement, parameters, context, executemany):
+        if "programas" in statement and "FOR " in statement:
+            programa_travado.set()
+
+    event.listen(engine, "after_cursor_execute", observar)
+    def gerar():
+        with postgres() as db:
+            db.execute(text("SET LOCAL lock_timeout = '4s'"))
+            registrar(db, aid, "geracao.teste")
+            conta_travada.set()
+            assert programa_travado.wait(3)
+            db.add(BlocoReproduzido(account_id=aid, programa_id=pid, ocorrencia=b.ocorrencia,
+                                   token="novo-preparo", tipo="comentario", fala="Teste", assunto={}))
+            db.commit()
+    def tocar():
+        assert conta_travada.wait(3)
+        with postgres() as db:
+            db.execute(text("SET LOCAL lock_timeout = '4s'"))
+            return evento_player(bid, EventoPlayer(token=token, player_id="player-concorrente", estado="reproduzindo"),
+                                 db.get(Account, aid), db)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            geracao, player = pool.submit(gerar), pool.submit(tocar)
+            geracao.result(timeout=8)
+            assert player.result(timeout=8) == {"estado": "reproduzindo"}
+    finally:
+        event.remove(engine, "after_cursor_execute", observar)

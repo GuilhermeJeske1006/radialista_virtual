@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useLiveEngine } from "../useLiveEngine";
 import { PROGRAMA_VAZIO } from "../../lib/types";
+import { tratarSessaoRecusada, restaurarSessaoAoVivo } from "../../lib/sessaoAoVivo";
 
 // F11 item 1: todo bloco que o /proxima entrega (fala, vinheta, patrocinador, multi-voz) é relatado ao as-run
 // quando termina de tocar. Antes só o bloco de fala com música e voz única era confirmado, e o resto ficava
@@ -98,6 +99,21 @@ it("fala sem música tocada até o fim é confirmada no as-run", async () => {
   expect(relatos()).toEqual([
     ["/live/1/programas/1/as-run/42", { method: "POST", body: JSON.stringify({ status: "confirmado" }) }],
   ]);
+});
+
+it("401 auxiliar preserva áudio em andamento sem confirmar conclusão antes do fim", async () => {
+  mocks.proxima.mockResolvedValueOnce(segmento());
+  const { result } = await iniciar();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(players[0].paused).toBe(false);
+  act(() => tratarSessaoRecusada());
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(result.current.programaAtivo).toBe(true);
+  expect(players[0].paused).toBe(false);
+  expect(relatos()).toHaveLength(0);
+  act(() => restaurarSessaoAoVivo());
+  await terminarPrimeiroAudio();
+  expect(relatos()).toHaveLength(1);
 });
 
 it("vinheta tocada até o fim também é confirmada", async () => {

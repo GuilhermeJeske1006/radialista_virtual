@@ -24,7 +24,7 @@ def previa(programa, relogio, data, timezone, pecas, cfg=CONFIG_PADRAO):
     for etapa in espelho:
         itens = []
         if etapa.tipo_efetivo == "intervalo":
-            itens = [{"chave": chave, "tipo": tipo, "id": p.id, "duracao_s": p.duracao_s}
+            itens = [{"chave": chave, "tipo": tipo, "id": p.id, "nome": p.nome, "duracao_s": p.duracao_s}
                      for chave, tipo, p in decisao._itens_do_intervalo(etapa)]
             for papel, pool in (("ida", pecas.vinhetas_ida_intervalo), ("volta", pecas.vinhetas_volta_intervalo)):
                 if not pool:
@@ -32,7 +32,7 @@ def previa(programa, relogio, data, timezone, pecas, cfg=CONFIG_PADRAO):
         elif etapa.regra.modo == "pecas":
             for chave, tipo, valor in decisao._pecas_da_etapa(etapa):
                 if tipo == "vinheta":
-                    itens.append({"chave": chave, "tipo": tipo, "id": valor.id, "duracao_s": valor.duracao_s})
+                    itens.append({"chave": chave, "tipo": tipo, "id": valor.id, "nome": valor.nome, "duracao_s": valor.duracao_s})
                 else:
                     bloco, unidade, primeira = valor
                     minimo, maximo, _ = decisao.unidade(unidade, bloco, primeira and etapa.hora == 0)

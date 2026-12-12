@@ -142,6 +142,15 @@ class Silencio(BaseModel):
     ms: int = Field(ge=0, le=86_400_000)
 
 
+class DiagnosticoPlayer(BaseModel):
+    evento: Literal["heartbeat", "visibilitychange", "pagehide", "online", "offline"]
+    visibilidade: Literal["visible", "hidden"]
+    online: bool
+    atraso_timer_ms: int = Field(ge=0, le=86_400_000)
+    executor: bool = False
+    voz_s: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+
+
 class EventoPlayer(BaseModel):
     token: str
     player_id: str = Field(min_length=8, max_length=100)
@@ -154,6 +163,7 @@ class EventoPlayer(BaseModel):
     tentativas: list[TentativaFaixa] | None = Field(default=None, max_length=8)
     silencios: list[Silencio] = Field(default_factory=list, max_length=8)
     cama: str | None = Field(default=None, max_length=200)
+    diagnostico: DiagnosticoPlayer | None = None
 
 
 def _fechar_faixas(db, bloco, dados: "EventoPlayer") -> None:
@@ -179,7 +189,7 @@ def cancelar_preparo(bloco_id: int, dados: CancelamentoPreparo, account=Depends(
     bloco = db.query(BlocoReproduzido).filter_by(id=bloco_id, account_id=account.id).first()
     if not bloco or dados.token != bloco.token:
         raise HTTPException(404, "Bloco não encontrado")
-    db.query(Programa).filter_by(id=bloco.programa_id).with_for_update().first()
+    db.query(Programa).filter_by(id=bloco.programa_id).with_for_update(key_share=True).first()
     db.refresh(bloco, with_for_update=True)
     if bloco.estado == "preparado":
         descartar_bloco(db, bloco, "preparo_cancelado")
@@ -187,13 +197,43 @@ def cancelar_preparo(bloco_id: int, dados: CancelamentoPreparo, account=Depends(
     return {"estado": bloco.estado}
 
 
+def reservar_player(db, account_id, radio_id, programa_id, player_id):
+    """Reserva antes da IA, com transação curta; outra aba não gera um segundo programa."""
+    def reservar():
+        programa = db.query(Programa).join(RadioConfig, Programa.radio_config_id == RadioConfig.id).filter(
+            Programa.id == programa_id, RadioConfig.id == radio_id, RadioConfig.account_id == account_id,
+        ).with_for_update(key_share=True, of=Programa).first()
+        if not programa:
+            raise HTTPException(404, "Programa não encontrado")
+        estado = db.get(EstadoTransmissao, programa_id)
+        prazo = 120 if estado and estado.bloco_id is None else 60
+        if estado and estado.player_id != player_id and agora() - utc(estado.heartbeat_em) < datetime.timedelta(seconds=prazo):
+            raise HTTPException(409, "Outro player está transmitindo este programa")
+        if estado is None:
+            from app.whatsapp.atendimento import ocorrencia
+            radio = db.get(RadioConfig, radio_id)
+            estado = EstadoTransmissao(programa_id=programa_id, player_id=player_id,
+                                      ocorrencia=ocorrencia(programa, radio.timezone))
+            db.add(estado)
+        estado.player_id, estado.heartbeat_em = player_id, agora()
+        db.commit()
+    from app.db.repetir_transacao import repetir_transacao
+    return repetir_transacao(db, reservar)
+
+
 @router.post("/blocos/{bloco_id}/eventos")
 def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_current_account), db=Depends(get_db)):
+    from app.db.repetir_transacao import repetir_transacao
+    return repetir_transacao(db, lambda: _evento_player(bloco_id, dados, account, db))
+
+
+def _evento_player(bloco_id, dados, account, db):
     # Todos os comandos de um programa têm a mesma ordem de locks.
     bloco = db.query(BlocoReproduzido).filter_by(id=bloco_id, account_id=account.id).first()
     if not bloco:
         raise HTTPException(404, "Bloco não encontrado")
-    programa = db.query(Programa).filter_by(id=bloco.programa_id).with_for_update().one()
+    # NO KEY UPDATE serializa players sem bloquear os KEY SHARE das FKs do /proxima.
+    programa = db.query(Programa).filter_by(id=bloco.programa_id).with_for_update(key_share=True).one()
     db.refresh(bloco, with_for_update=True)
     radio = db.get(RadioConfig, programa.radio_config_id)
     from app.whatsapp.atendimento import ocorrencia
@@ -265,6 +305,10 @@ def evento_player(bloco_id: int, dados: EventoPlayer, account=Depends(get_curren
             if dados.tentativas is not None:
                 _fechar_faixas(db, bloco, dados)
     bloco.atualizado_em = agora()
+    if dados.diagnostico:
+        diagnosticos = list((bloco.reproducao or {}).get("diagnosticos") or ())
+        diagnosticos.append({**dados.diagnostico.model_dump(), "em": agora().isoformat()})
+        bloco.reproducao = {**(bloco.reproducao or {}), "diagnosticos": diagnosticos[-12:]}
     if bloco.estado == "concluido":
         if bloco.assunto_id:
             from app.models.canal_whatsapp import ContribuicaoOuvinte
@@ -293,4 +337,6 @@ def obter_contexto(programa_id: int, account=Depends(get_current_account), db=De
     estado = db.get(EstadoTransmissao, programa_id)
     ativo = bool(estado and agora() - utc(estado.heartbeat_em) < datetime.timedelta(seconds=60))
     return {"player_ativo": ativo, "estado": "player_ativo" if ativo else "estado_desconhecido",
+            "heartbeat_em": estado.heartbeat_em.isoformat() if estado else None,
+            "segundos_sem_sinal": max(0, (agora() - utc(estado.heartbeat_em)).total_seconds()) if estado else None,
             "contexto": contexto_publico(db, account.id, programa_id)}

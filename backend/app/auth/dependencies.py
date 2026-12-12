@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
-from app.auth.security import COOKIE_TOKEN, decodificar_token
+from app.auth.security import COOKIE_TOKEN, diagnosticar_token
 from app.billing.contexto_ia import identificar
 from app.db.database import get_db
 from app.models.account import Account
@@ -35,15 +35,18 @@ def get_current_usuario(
 ) -> Usuario:
     token = token_header or request.cookies.get(COOKIE_TOKEN)
     if token is None:
+        logger.warning("sessao_recusada motivo=ausente caminho=%s", request.url.path)
         raise _credenciais_invalidas
 
-    usuario_id = decodificar_token(token)
+    usuario_id, motivo = diagnosticar_token(token)
     if usuario_id is None:
+        logger.warning("sessao_recusada motivo=%s caminho=%s", motivo, request.url.path)
         logger.warning("Token invalido ou expirado")
         raise _credenciais_invalidas
 
     usuario = db.get(Usuario, usuario_id)
     if usuario is None or not usuario.ativo:
+        logger.warning("sessao_recusada motivo=usuario_inativo caminho=%s", request.url.path)
         logger.warning("Token valido pra usuario_id inexistente ou inativo: %s", usuario_id)
         raise _credenciais_invalidas
 

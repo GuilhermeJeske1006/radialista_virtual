@@ -1,6 +1,6 @@
 "use client";
 
-import { informarBloco, cancelarBloco } from "../lib/blocosReproduzidos";
+import { informarBloco, cancelarBloco, identidadePlayer, limparSinalDoPlayer, type DiagnosticoPlayer } from "../lib/blocosReproduzidos";
 import { criarCamaArquivo, type CamaArquivo } from "../lib/camaArquivo";
 import { PASSAGEM, comecaPorVoz, planejarSaida, type PlanoSaida, type TipoFinal } from "../lib/passagem";
 import { limiteMusicaMs } from "../lib/limiteMusica";
@@ -10,6 +10,7 @@ import { esperarTransicao, pausaAntesDoBloco, reproduzirGrupoDeFalas } from "../
 import { FALA_SOBRE_INTRO, medirDuracaoAudio, planejarFalaSobreIntro, type PlanoFalaSobreIntro } from "../lib/falaSobreIntro";
 import { FilaPreparo } from "../lib/filaPreparo";
 import { RecuperacaoAoVivo } from "../lib/recuperacaoAoVivo";
+import { EVENTO_SESSAO_AO_VIVO, protegerSessaoAoVivo, sessaoAoVivoPendente } from "../lib/sessaoAoVivo";
 
 // IA sem saldo no provedor: tenta de novo só depois de 60 s (o backend ainda tem o disjuntor de 2 a 15 min).
 const ESPERA_IA_SEM_CREDITO_MS = 60_000;
@@ -277,6 +278,20 @@ export function useLiveEngine() {
   const [carregandoProgramas, setCarregandoProgramas] = useState(true);
   const [programaId, setProgramaId] = useState<number | null>(null);
   const [programaAtivo, setProgramaAtivo] = useState(false);
+  useEffect(() => {
+    if (!programaAtivo) return;
+    limparSinalDoPlayer();
+    const liberar = protegerSessaoAoVivo();
+    // Renova somente enquanto o servidor ainda reconhece a sessão. Cookie perdido exige login.
+    // A renovação fica no aviso da página, junto à reconexão da sessão.
+    let perdeu = sessaoAoVivoPendente();
+    const atualizar = () => {
+      if (sessaoAoVivoPendente()) perdeu = true;
+      else if (perdeu) { perdeu = false; descartarPreparo(); }
+    };
+    window.addEventListener(EVENTO_SESSAO_AO_VIVO, atualizar);
+    return () => { window.removeEventListener(EVENTO_SESSAO_AO_VIVO, atualizar); liberar(); };
+  }, [programaAtivo]);
   const [gerandoFala, setGerandoFala] = useState(false);
   const [falasPrograma, setFalasPrograma] = useState<ProgramSegment[]>([]);
   const [erro, setErro] = useState("");
@@ -1586,6 +1601,9 @@ export function useLiveEngine() {
   }
 
   async function prepararTextoSemHorario(contexto: ContextoPreparo, ativa: () => boolean): Promise<TextoPreparado> {
+    // Preserva o preparo existente; não consome IA nem enche a fila com reservas durante o login.
+    while (sessaoAoVivoPendente() && ativa()) await new Promise((resolver) => setTimeout(resolver, 500));
+    if (!ativa()) throw new Error("Preparo cancelado");
     await recuperacaoTextoRef.current.aguardar(ativa);
     if (!ativa()) throw new Error("Preparo cancelado");
     const { historicoBase, totalFalas: totalFalasAtual, ultimaFala: ultimaFalaAtual } = contexto;
@@ -1634,6 +1652,7 @@ export function useLiveEngine() {
             method: "POST",
             body: JSON.stringify({
               incluir_audio: false,
+              player_id: identidadePlayer(),
               historico: historicoBase
                 .slice(0, 8)
                 .reverse()
@@ -1656,6 +1675,7 @@ export function useLiveEngine() {
       if (ativa()) setErro("");
     } catch (err) {
       const semCredito = err instanceof ApiError && /cr[ée]ditos|indispon[ií]vel/i.test(err.message);
+      if (err instanceof ApiError && err.status === 409 && /outro player/i.test(err.message)) throw err;
       recuperacaoTextoRef.current.falhou(semCredito ? ESPERA_IA_SEM_CREDITO_MS : 0);
       const radialistaAtual = radialistas.find((r) => r.id === contexto.radialistaId);
       const programaAtual = programasTodos.find((p) => p.id === contexto.programaId);
@@ -1889,7 +1909,7 @@ export function useLiveEngine() {
     let preparado: SegmentoPreparado | null;
     try {
       preparado = await obterFilaPreparo().retirar();
-    } catch {
+    } catch (erroPreparo) {
       // Fila quebrou (excecao inesperada, nao os fallbacks normais de texto/audio, que ja nao
       // chegam aqui -- ver prepararTexto/prepararAudio). NAO chama pausarPrograma(): isso
       // pararia a musica de fundo e encerraria a transmissao antes do horario_fim. Descarta a
@@ -1897,6 +1917,11 @@ export function useLiveEngine() {
       // musical tocando sozinha nesse meio-tempo -- so' o watchdog de horario_fim ou uma pausa
       // manual devem de fato terminar a transmissao mais cedo.
       if (execucaoAtualRef.current === minhaExecucao) {
+        if (erroPreparo instanceof ApiError && erroPreparo.status === 409 && /outro player/i.test(erroPreparo.message)) {
+          pausarPrograma();
+          setErro("Outro player está transmitindo este programa. Acompanhe pelo executor da rádio.");
+          return;
+        }
         gerandoFalaRef.current = false;
         setGerandoFala(false);
         descartarPreparo();
@@ -1940,6 +1965,14 @@ export function useLiveEngine() {
     const pausaAplicadaMs = pausaAntesDoBloco(novaFala.pausa_antes_ms);
     let podeTocar = await esperarTransicao(pausaAplicadaMs, transicao.signal);
     let falhaAssumir: unknown = podeTocar ? await assumido : null;
+    // Cookie perdido não desmonta o player. Ao reconectar, refaz o preparo para o horário atual.
+    if (podeTocar && sessaoAoVivoPendente()) {
+      setErro("Sessão perdida. Reconecte a sessão para retomar a sequência; a música de fundo continua.");
+      while (podeTocar && programaAtivoRef.current && sessaoAoVivoPendente()) {
+        podeTocar = await esperarTransicao(500, transicao.signal);
+      }
+      if (podeTocar) falhaAssumir = new ApiError(409, "Preparo desatualizado após reconectar a sessão");
+    }
     // outro player ainda segura a transmissão: a cama segue enquanto o sinal dele não vence
     for (let i = 0; podeTocar && i < TENTATIVAS_OUTRO_PLAYER && conflito(falhaAssumir, /outro player/i); i++) {
       setErro("Outro player está transmitindo este programa. Aguardando a vez, com a música de fundo.");
@@ -1990,9 +2023,24 @@ export function useLiveEngine() {
       return;
     }
     preparosPerdidosRef.current = 0;
-    const heartbeatBloco = novaFala.bloco_id ? setInterval(() => {
-      informarBloco(novaFala, "heartbeat").catch(() => {});
-    }, 20000) : null;
+    let ultimoTick = Date.now();
+    const relatar = (evento: DiagnosticoPlayer["evento"]) => {
+      const agora = Date.now();
+      const voz = audioFalaRef.current?.currentTime;
+      void informarBloco(novaFala, "heartbeat", { diagnostico: {
+        evento, visibilidade: document.hidden ? "hidden" : "visible", online: navigator.onLine,
+        atraso_timer_ms: evento === "heartbeat" ? Math.min(86_400_000, Math.max(0, agora - ultimoTick - 20_000)) : 0,
+        executor: !!window.locufyExecutor, voz_s: Number.isFinite(voz) ? voz : undefined,
+      } }).catch(() => {});
+      if (evento === "heartbeat") ultimoTick = agora;
+    };
+    const heartbeatBloco = novaFala.bloco_id ? setInterval(() => relatar("heartbeat"), 20_000) : null;
+    const eventosCiclo = ["visibilitychange", "pagehide", "online", "offline"] as const;
+    const aoCiclo = (evento: Event) => relatar(evento.type as typeof eventosCiclo[number]);
+    if (novaFala.bloco_id) {
+      document.addEventListener("visibilitychange", aoCiclo);
+      for (const nome of eventosCiclo.slice(1)) window.addEventListener(nome, aoCiclo);
+    }
 
     if (preparado.audioBlob) gravacaoBlobsRef.current.push(preparado.audioBlob);
     preparado.audiosFalas?.forEach((a) => a.blob && gravacaoBlobsRef.current.push(a.blob));
@@ -2111,6 +2159,8 @@ export function useLiveEngine() {
     }
 
     if (heartbeatBloco) clearInterval(heartbeatBloco);
+    document.removeEventListener("visibilitychange", aoCiclo);
+    for (const nome of eventosCiclo.slice(1)) window.removeEventListener(nome, aoCiclo);
     const resultadoBloco: ResultadoBloco = participacaoConcluida && falaDoBlocoConcluida ? "concluido" :
       execucaoAtualRef.current !== minhaExecucao || !programaAtivoRef.current ? "interrompido" : "falhou";
     // F11: o as-run só conta como ao ar o que o player relata, em todo tipo de bloco (fala, multi-voz,

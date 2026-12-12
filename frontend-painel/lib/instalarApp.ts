@@ -20,6 +20,7 @@ type EventoInstalacao = Event & {
 declare global {
   interface Window {
     __locufyInstalar?: EventoInstalacao | null;
+    locufyExecutor?: { versao: string; playerId?: string };
   }
 }
 
@@ -35,6 +36,7 @@ export function detectarNavegador(userAgent: string): Navegador {
 
 export function rodandoComoApp(): boolean {
   if (typeof window === "undefined") return false;
+  if (window.locufyExecutor) return true;
   const modo = (m: string) => typeof window.matchMedia === "function" && window.matchMedia(`(display-mode: ${m})`).matches;
   return modo("standalone") || modo("window-controls-overlay") || modo("minimal-ui")
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;

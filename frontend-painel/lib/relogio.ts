@@ -46,6 +46,24 @@ function compensavel(evento: EventoRelogio): boolean {
 
 export type ResultadoAjuste = { relogio: RelogioHora; erro?: undefined } | { relogio?: undefined; erro: string };
 
+// Reserva 15 s no fim de cada N janelas musicais. Preserva os horários dos eventos existentes.
+export function adicionarPassagens(relogio: RelogioHora, aCada: number): ResultadoAjuste {
+  if (![1, 2, 3].includes(aCada)) return { erro: "Escolha uma frequência entre 1 e 3 janelas musicais." };
+  let musica = 0;
+  const eventos: EventoRelogio[] = [];
+  for (const [indice, evento] of relogio.eventos.entries()) {
+    if (evento.tipo === "musica") musica += 1;
+    const inserir = compensavel(evento) && !evento.hard_time && musica % aCada === 0
+      && evento.duracao_s >= MINIMO_COMPENSACAO_S + 15
+      && relogio.eventos[indice + 1]?.tipo !== "passagem";
+    eventos.push(inserir ? { ...evento, duracao_s: evento.duracao_s - 15 } : evento);
+    if (inserir) eventos.push({ inicio_s: evento.inicio_s + evento.duracao_s - 15,
+      duracao_s: 15, tipo: "passagem", rotulo: "Vinheta de passagem", natureza: "obrigatorio", hard_time: false });
+  }
+  if (eventos.length > 40) return { erro: "A grade ultrapassaria o limite de 40 eventos. Reduza a frequência." };
+  return { relogio: { ...relogio, preset: null, eventos } };
+}
+
 // Muda a duração de um evento e compensa a diferença na próxima música ajustável (ou na anterior,
 // se não houver próxima), para o total continuar em 60:00.
 export function ajustarDuracao(relogio: RelogioHora, indice: number, novaDuracao: number): ResultadoAjuste {

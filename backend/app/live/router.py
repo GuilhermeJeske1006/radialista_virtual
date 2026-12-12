@@ -55,6 +55,7 @@ from app.live.ritmo_voz import (
     voz_efetiva,
 )
 from app.live.relogio import (
+    RelogioHora,
     CONFIG_PADRAO as CONFIG_RELOGIO,
     ConfigRelogio,
     EloCadeia,
@@ -231,6 +232,7 @@ router = APIRouter(prefix="/live", tags=["live"])
 
 
 class LiveProgramRequest(BaseModel):
+    player_id: str | None = Field(default=None, min_length=8, max_length=100)
     # O painel prepara a voz em paralelo ao texto seguinte. Clientes antigos
     # continuam recebendo o áudio embutido quando não informam esta opção.
     incluir_audio: bool = True
@@ -2142,10 +2144,13 @@ def _sintetizar_falas_multivoz(
 # So' entra em programa com programa.relogio_hora preenchido; sem ele nada abaixo e' chamado.
 
 
-def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: float | None = None) -> PecasDisponiveis:
+def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: float | None = None,
+                     relogio: RelogioHora | None = None) -> PecasDisponiveis:
     """Vinhetas de papel abertura/passagem, patrocinadores citados na estrutura (na ordem), quadros
     e a vinheta de encerramento, com a duracao conhecida ou estimada por palavras (ritmo da voz)."""
     wpm = wpm or CONFIG_RELOGIO.wpm
+    preferir_abertura = (relogio.preferir_abertura_vinculada if relogio else
+                        (programa.relogio_hora or {}).get("preferir_abertura_vinculada", True))
 
     def _duracao(tem_audio: bool, duracao: int | None, texto: str | None) -> float:
         return float(duracao) if tem_audio and duracao else estimar_duracao_s(texto or "", wpm)
@@ -2157,9 +2162,10 @@ def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: fl
         "volta_intervalo": [],
     }
     for papel in vinhetas:
-        for item in listar_vinhetas_pool(db, account.id, programa.id, papel):
+        for item in listar_vinhetas_pool(db, account.id, programa.id, papel,
+                                       preferir_vinculadas=papel == "abertura" and preferir_abertura):
             vinhetas[papel].append(
-                Peca(item.id, _duracao(bool(item.audio_path), item.duracao_segundos, item.texto))
+                Peca(item.id, _duracao(bool(item.audio_path), item.duracao_segundos, item.texto), item.nome)
             )
 
     ids: list[int] = []
@@ -2173,7 +2179,7 @@ def _pecas_do_relogio(db: Session, account: Account, programa: Programa, wpm: fl
         ).all()
     } if ids else {}
     patrocinadores = tuple(
-        Peca(pid, _duracao(ativos[pid].tipo_conteudo == "audio", ativos[pid].duracao_segundos, ativos[pid].texto))
+        Peca(pid, _duracao(ativos[pid].tipo_conteudo == "audio", ativos[pid].duracao_segundos, ativos[pid].texto), ativos[pid].nome)
         for pid in ids if pid in ativos
     )
     quadros = tuple(t for t in programa.estrutura_blocos or [] if (programa.quadros_fixos or {}).get(t))
@@ -2877,6 +2883,9 @@ def gerar_proxima_fala(
     db: Session = Depends(get_db),
 ):
     """Entrega o proximo bloco e grava no as-run (F11) como "enviado"; o player confirma depois."""
+    if dados.player_id:
+        from app.whatsapp.transmissao import reservar_player
+        reservar_player(db, account.id, radialista_id, programa_id, dados.player_id)
     resposta = _gerar_proxima_fala(radialista_id=radialista_id, programa_id=programa_id, dados=dados,
                                    account=account, db=db)
     resposta = _aplicar_revisao(db, account, radialista_id, programa_id, resposta)
